@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -m pytest:*)",
+      "Bash(python -m py_compile:*)",
+      "Bash(pip install:*)",
+      "Bash(streamlit run:*)",
+      "Bash(ls -la \"C:\\\\Users\\\\mikec\\\\PersonaDock\\\\src\\\\lorebook\"\" 2>/dev/null || echo \"Directory listing failed \")",
+      "Bash(pytest:*)",
+      "Bash(chmod:*)",
+      "Bash(python -c \"import streamlit; print\\(streamlit.__version__\\)\")",
+      "Bash(python -m pip list)",
+      "Bash(/c/Users/mikec/AppData/Local/Programs/Python/Python311/python.exe --version)",
+      "Bash(/c/Users/mikec/AppData/Local/Programs/Python/Python312/python.exe --version)",
+      "Bash(/c/Users/mikec/AppData/Local/Programs/Python/Python313/python.exe --version)",
+      "Bash(/c/Users/mikec/AppData/Local/Programs/Python/Python311/python.exe -m venv venv)",
+      "Bash(source venv/Scripts/activate)",
+      "Bash(python -c \"import streamlit; print\\(''streamlit OK:'', streamlit.__version__\\)\")",
+      "Bash(python -c \"import requests; print\\(''requests OK''\\)\")",
+      "Bash(python -c \"import frontmatter; print\\(''frontmatter OK''\\)\")",
+      "Bash(python -c \"import yaml; print\\(''pyyaml OK''\\)\")",
+      "mcp__Desktop_Commander__read_file",
+      "mcp__Desktop_Commander__list_directory",
+      "mcp__Claude_Preview__preview_start"
+    ]
+  }
+}

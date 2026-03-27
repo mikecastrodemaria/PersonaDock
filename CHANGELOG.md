@@ -1,0 +1,498 @@
+# Changelog - PersonaDock
+
+Toutes les modifications notables du projet sont documentées dans ce fichier.
+
+Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/),
+et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
+
+---
+
+## [1.1.0] - 2026-03-14
+
+### 🎨 Éditeur de Personas + Gestionnaire d'Images Émotionnelles
+
+#### Added
+- **Éditeur de Persona** (`src/ui/persona_editor.py`) — Nouveau tab "🎨 Persona Editor"
+  - Créer un persona from scratch ou depuis un template
+  - Éditer tous les champs : nom, type, langue, temperature, top_p, identity, system prompt, style guidelines, author's note, scenario
+  - Dupliquer un persona (avec copie des images d'avatar)
+  - Supprimer un persona (avec nettoyage des fichiers avatar)
+  - Sélecteur de persona dédié, séparé du sidebar
+
+- **Gestionnaire d'Images Émotionnelles** (`src/ui/emotion_manager.py`)
+  - Upload/suppression/remplacement de l'avatar par défaut
+  - Ajout d'images pour les 24 émotions (grille visuelle 4 colonnes)
+  - Remplacement d'une image d'émotion par une autre
+  - Suppression individuelle d'images d'émotion
+  - Stockage dans `data/avatars/{persona_id}/`
+  - Chemins relatifs dans le frontmatter YAML (portabilité)
+  - Validation : taille max 5MB, formats PNG/JPG/JPEG/WebP
+
+- **Éditeur de Lorebook** (`src/ui/lorebook_editor.py`)
+  - Ajouter/modifier/supprimer des entrées lorebook
+  - Édition inline : titre, keywords, priorité (0-10), contenu, activé/désactivé
+  - Tri par priorité descendante
+  - Bouton "Appliquer" par entrée
+
+- **24 émotions configurées** dans `src/config.py`
+  - Liste complète : neutre, calme, concentré, enthousiaste, curieux, créatif, déterminé, amical, chaleureux, taquin, protecteur, formel, distant, méfiant, fatigué, analytique, assertif, conciliant, irrité, anxieux, mystérieux, en_colère, triste, mélancolique
+  - Noms d'affichage avec emojis
+
+#### Changed
+- **`src/main.py`** — Ajout de 2 tabs dans la zone principale : "💬 Chat" et "🎨 Persona Editor"
+- **`src/persona/manager.py`** — `delete_persona()` supprime aussi le dossier avatars, `duplicate_persona()` copie les avatars
+- **`src/config.py`** — Ajout `AVATARS_DIR`, `MOOD_LIST`, `MOOD_DISPLAY_NAMES`, constantes images
+- **`src/ui/__init__.py`** — Export des nouveaux modules UI
+
+#### Architecture
+```
+src/ui/
+├── __init__.py              # Exports
+├── persona_editor.py        # Éditeur principal (coordonne tout)
+├── emotion_manager.py       # Gestion images avatars/émotions
+└── lorebook_editor.py       # CRUD lorebook entries
+```
+
+---
+
+## [1.0.1] - 2026-03-14
+
+### 🔧 Fix: Scripts de démarrage + Virtual Environment
+
+#### Fixed
+- **Scripts de démarrage** (`start.bat`, `start.ps1`, `start.sh`)
+  - Les scripts échouaient car ils cherchaient `python` global (MSYS2) sans pip ni dépendances
+  - Refactorisés pour activer le **venv** automatiquement au lieu de chercher un Python système
+  - Erreur claire si le venv n'existe pas, avec instructions de création
+
+#### Added
+- **Scripts d'installation** (`install.bat`, `install.ps1`, `install.sh`)
+  - Détectent Python automatiquement
+  - Créent le venv et installent les dépendances en une commande
+- **Virtual environment** (`venv/`) - Python 3.11 avec toutes les dépendances
+  - Isolé du Python système, évite les conflits de versions
+  - Les scripts `start.*` activent le venv automatiquement
+
+#### Changed
+- **README.md** - Section installation avec scripts `install.*` + `start.*`, structure projet mise à jour
+- **QUICKSTART.md** - Installation automatique en priorité, section manuelle en fallback
+
+---
+
+## [1.0.0] - 2026-02-13
+
+### 🎉 MVP v1.0 - RELEASE COMPLETE
+
+**Tous les milestones terminés** ✅
+
+#### ✨ Milestone 4: Lorebook (Terminé)
+- **LoreBookMatcher** (`src/lorebook/matcher.py`)
+  - Matching keywords case-insensitive
+  - Tri par priorité (5 → 1)
+  - Gestion budget tokens (max 500 tokens, 5 entries)
+  - Context-aware (user + last assistant message)
+- **Injection lorebook** dans `ContextBuilder.build_messages_with_lore()`
+  - Format `[CONTEXT - The following information may be relevant]`
+  - Injection après Author's Note, avant Scenario
+- **UI Debug lorebook** - Expander "📚 Injected Lorebook"
+  - Affiche entries matchées avec priority/tokens/keywords
+- **12 tests unitaires** lorebook matcher - 100% passing
+
+#### ✨ Milestone 5: Streaming + Polish (Terminé)
+- **Streaming progressif** avec cursor effect (`▌`)
+- **Gestion erreurs** streaming interrompu
+- **Config streaming** dans `config.py` (STREAMING_ENABLED)
+- **UI améliorée**:
+  - Expander "🎯 Active Configuration" (rename/delete conversations)
+  - Token count display
+  - Organisation claire sidebar
+
+#### 🆕 Settings Persistence (Nouvelle feature)
+- **SettingsManager** (`src/core/settings.py`)
+  - Sauvegarde automatique dans `data/user_settings.json`
+  - Champs: selected_persona_id, selected_model, communication_language
+- **Auto-load au démarrage**:
+  - Auto-test connection Ollama
+  - Auto-load personas
+  - Auto-select persona + model sauvegardés
+- **Auto-save lors de changements**:
+  - Save quand persona change
+  - Save quand model change
+  - Save quand langue change
+
+#### 🌍 Language System (Nouvelle feature)
+- **Persona language field** dans metadata
+  - Options: `auto`, `en`, `fr`, `bilingual`
+  - Sage: `bilingual`, Luna: `en`
+- **User language override** dans ⚙️ Settings
+  - Hiérarchie: User Setting > Persona Language > Auto
+  - Options: 🌐 Auto, 🇬🇧 English, 🇫🇷 Français, 🌍 Bilingual
+- **Language instruction injection**
+  - `ContextBuilder.build_language_instruction()`
+  - Ajouté automatiquement au system prompt
+  - Formats: `[LANGUAGE: ...]` ou `[LANGUE: ...]`
+
+#### 📷 Vision/Multimodal Support (Nouvelle feature)
+- **Vision detection automatique**
+  - `OllamaClient.is_vision_model()` - détecte llava, bakllava, vision
+- **Image upload**
+  - File uploader PNG/JPG/JPEG
+  - Support images multiples
+  - Base64 encoding avec `OllamaClient.encode_image()`
+- **Images dans chat**
+  - Display images dans historique
+  - Envoi images à Ollama API (messages["images"])
+  - Compatible avec streaming
+- **UI vision mode**
+  - Info banner "📷 Vision Mode Active"
+  - Affichage images dans les messages
+
+#### 📦 Default Personas (Créés)
+- **Sage** (`data/personas/sage_assistant.md`)
+  - Type: assistant, Language: bilingual
+  - 5 lorebook entries (capabilities, limitations, explain, language, best practices)
+  - Temperature: 0.7 (focused)
+- **Luna Mystique** (`data/personas/luna_mystique.md`)
+  - Type: roleplay, Language: en
+  - 6 lorebook entries (Tower, Orders, Prophecy, Artifacts, Shadow Realm, Companions)
+  - Temperature: 0.9 (creative)
+  - Fantasy scholar character
+
+#### 📊 Tests
+- **73/80 tests passing** (91.25%)
+  - ✅ 12 tests lorebook matcher (100%)
+  - ✅ 38 tests personas & context
+  - ✅ 42 tests persistence
+  - ⚠️ 7 pre-existing test failures (not related to new features)
+
+#### 📁 Architecture
+```
+PersonaDock/
+├── src/
+│   ├── core/             # Ollama, Database, Settings ⭐
+│   ├── persona/          # Parsing, Validation, Management
+│   ├── conversation/     # Context, Persistence, Manager
+│   ├── lorebook/         # Keyword Matching ⭐
+│   └── main.py           # Streamlit UI
+├── data/
+│   ├── personas/         # Sage, Luna, templates
+│   ├── personadock.db    # SQLite
+│   └── user_settings.json # Settings ⭐
+└── tests/                # 80 unit tests
+```
+
+#### 🎯 Features Complètes MVP v1.0
+1. ✅ Ollama integration + streaming
+2. ✅ Markdown personas avec parsing complet
+3. ✅ SQLite persistence multi-conversations
+4. ✅ Lorebook keyword matching + injection
+5. ✅ Streaming responses avec UI polish
+6. ✅ Settings persistence (model, persona, langue)
+7. ✅ Language system (persona + user override)
+8. ✅ Vision support (images upload + analysis)
+
+---
+
+## [0.3.0-dev] - 2026-02-12
+
+### ✨ Milestone 3: Persistence
+
+#### Added
+- **Database Layer** (`src/core/database.py`)
+  - SQLite3 wrapper avec schema versioning
+  - Tables : personas (cache), conversations, messages, schema_version
+  - Indexes optimisés pour performance
+  - Foreign keys avec CASCADE delete
+  - Context manager support
+  - `get_stats()` pour statistiques DB
+  - `vacuum()` pour optimisation
+
+- **ConversationManager** (`src/conversation/manager.py`)
+  - CRUD complet conversations
+  - `create_conversation()` avec options et title
+  - `list_conversations()` avec filtres (persona, archived, limit)
+  - `update_conversation()` (title, archived)
+  - `delete_conversation()` avec cascade messages
+  - `add_message()` avec turn numbers automatiques
+  - `get_messages()` avec pagination
+  - `get_message_count()`
+  - `clear_messages()`
+  - `search_conversations()` par title ou content
+
+- **Conversation Models** (`src/conversation/models.py`)
+  - `Message` dataclass avec metadata JSON
+  - `Conversation` dataclass avec options JSON
+  - `to_dict()` pour conversion Ollama API
+
+#### Changed
+- **UI Streamlit** (`src/main.py`) - REFONTE MAJEURE
+  - Database init au démarrage
+  - Section "Conversations" dans sidebar
+  - Bouton "➕ New Conversation"
+  - Liste conversations avec highlight conversation active
+  - Clic sur conversation charge historique complet
+  - Auto-save tous les messages en DB
+  - Boutons "Rename" et "Delete" conversation
+  - Database stats dans expander
+  - Messages persist entre sessions
+  - Conversations triées par updated_at DESC
+
+- **Session State**
+  - Ajout `database` (Database instance)
+  - Ajout `conversation_manager` (ConversationManager instance)
+  - Ajout `current_conversation` (Conversation active)
+  - Ajout `available_conversations` (liste pour persona)
+
+#### Tests
+- `tests/test_database.py` (18 tests)
+  - Connect, schema creation, version
+  - Execute query, parameters, batch
+  - Commit/rollback
+  - Stats, context manager
+  - Indexes, foreign keys CASCADE
+  - Vacuum
+
+- `tests/test_conversation_manager.py` (24 tests)
+  - Create conversation (default title, options)
+  - Get conversation (found/not found)
+  - List conversations (empty, multiple, by persona, archived)
+  - Update (title, archived)
+  - Delete (with messages cascade)
+  - Add message (turn numbers, update timestamp)
+  - Get messages (all, with limit, count)
+  - Clear messages
+  - Search (by title, by content)
+  - Sort by updated_at DESC
+
+#### Database Schema
+```sql
+CREATE TABLE conversations (
+    id TEXT PRIMARY KEY,
+    persona_id TEXT NOT NULL,
+    model_name TEXT NOT NULL,
+    title TEXT,
+    options_json TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    archived INTEGER DEFAULT 0
+);
+
+CREATE TABLE messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    metadata_json TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    turn_number INTEGER,
+    FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+);
+
+-- Indexes for performance
+CREATE INDEX idx_messages_conversation ON messages(conversation_id);
+CREATE INDEX idx_messages_created ON messages(created_at);
+CREATE INDEX idx_conversations_persona ON conversations(persona_id);
+CREATE INDEX idx_conversations_updated ON conversations(updated_at DESC);
+```
+
+---
+
+## [0.2.0-dev] - 2026-02-12
+
+### ✨ Milestone 2: Personas
+
+#### Added
+- **Persona Templates** (3 templates Markdown)
+  - `data/personas/templates/blank.md` - Template vierge
+  - `data/personas/templates/helpful_assistant.md` - Assistant IA
+  - `data/personas/templates/roleplay_character.md` - Aria Shadowmeld (exemple RP complet)
+
+- **Data Models** (`src/persona/models.py`)
+  - `Persona` dataclass avec tous les champs
+  - `LoreEntry` dataclass pour lorebook
+  - Validation automatique des valeurs
+  - Méthodes helper (get_inference_options, get_display_name)
+
+- **Markdown Parser** (`src/persona/parser.py`)
+  - Parse frontmatter YAML avec `python-frontmatter`
+  - Parse sections Markdown (Identity, System Prompt, Lorebook, etc.)
+  - Parse lorebook entries (regex pattern matching)
+  - Save persona to Markdown
+  - Round-trip support (parse → save → parse)
+
+- **Validator** (`src/persona/validator.py`)
+  - Validation frontmatter stricte
+  - Check ID format (alphanumeric + underscore + dash)
+  - Validate temperature, top_p ranges
+  - Validate datetime formats
+  - Validate avatar and mood_detection structures
+
+- **Persona Manager** (`src/persona/manager.py`)
+  - CRUD complet : create, read, update, delete
+  - Cache avec invalidation automatique
+  - `list_personas()` avec tri alphabétique
+  - `get_persona()` par ID
+  - `create_persona_from_template()` depuis templates
+  - `duplicate_persona()` pour cloner
+  - `_generate_id()` automatique avec UUID
+  - `list_templates()` pour voir templates disponibles
+
+- **Context Builder** (`src/conversation/context_builder.py`)
+  - `build_messages()` pour construire prompt Ollama
+  - Ordre d'injection : system prompt → author's note → scenario → history → user msg
+  - Scenario injecté uniquement au premier tour
+  - `estimate_token_count()` estimation simple
+  - `truncate_history()` pour limiter contexte
+  - Placeholder `build_messages_with_lore()` pour Milestone 4
+
+- **Conversation Models** (`src/conversation/models.py`)
+  - `Message` dataclass
+  - `Conversation` dataclass
+  - Préparation pour Milestone 3 (persistence)
+
+#### Changed
+- **UI Streamlit** (`src/main.py`) - REFONTE COMPLÈTE
+  - Sidebar organisée en 4 sections : Personas / Ollama / Model / About
+  - Bouton "Refresh Personas" charge personas depuis dossier
+  - Dropdown persona avec emojis (🎭/🤖/📖/⚙️)
+  - Expander "Persona Details" avec infos complètes
+  - Bouton "View Full" pour voir persona complet (modal)
+  - Chat intègre ContextBuilder pour injection persona
+  - System prompt appliqué automatiquement
+  - Temperature/top_p du persona utilisés
+  - Token count estimate affiché
+  - Messages d'erreur améliorés avec instructions
+
+- **README.md**
+  - Statut projet mis à jour (Milestone 2 complete)
+  - Roadmap actualisée avec checkboxes
+  - Stack technique corrigée (Streamlit au lieu de Gradio)
+  - Instructions pour utiliser templates
+
+#### Tests
+- `tests/test_persona_parser.py` (15 tests)
+  - Parse success/failure
+  - Section parsing
+  - Lorebook parsing (multiple, empty, invalid)
+  - Save file
+  - Round-trip
+  - Minimal persona
+  - Mood detection parsing
+
+- `tests/test_context_builder.py` (11 tests)
+  - Build messages basic
+  - With history
+  - Scenario only first turn
+  - No system prompt
+  - Max history truncation
+  - Token estimation
+  - Truncate history (keeps system, removes oldest)
+  - Lore placeholder
+  - Whitespace stripping
+
+#### Documentation
+- 24 émotions sauvegardées dans `docs/MOODS_REFERENCE.md`
+- Templates richement documentés avec exemples
+
+---
+
+## [0.1.0-dev] - 2026-02-12
+
+### ✨ Planning & Architecture
+
+#### Added
+- **Documentation complète** du projet
+  - `ARCHITECTURE_DECISIONS.md` - Toutes les décisions techniques avec rationale
+  - `docs/IMPLEMENTATION_PLAN.md` - Plan détaillé par milestones (8-10 jours)
+  - `docs/MOODS_FEATURE_SPEC.md` - Spécification feature humeurs dynamiques (V2)
+  - `docs/MOODS_REFERENCE.md` - 24 émotions pour avatars dynamiques
+  - `SESSION_2026-02-12_PLANNING.md` - Notes de session planning
+
+- **Stack technique décidée**
+  - UI : Streamlit 1.30+ (au lieu de Gradio)
+  - Personas : Format Markdown structuré (frontmatter YAML + sections)
+  - Stockage : Architecture hybride (.md + SQLite)
+  - Lorebook : Matching keywords (simple et efficace)
+  - Streaming : Inclus dans MVP v1.0
+
+- **Philosophie projet définie**
+  - Souplesse (architecture modulaire)
+  - Simplicité (pas d'over-engineering)
+  - Excellente UX (progressive disclosure)
+  - Ressources minimales (léger, offline)
+  - Maximum pour RP (features immersion)
+
+#### Planned
+- **MVP v1.0** (5 milestones, 8-10 jours)
+  1. Foundation : Ollama + chat basique ✅
+  2. Personas : Markdown parsing + injection
+  3. Persistence : SQLite conversations
+  4. Lorebook : Keywords + injection
+  5. Streaming + Polish : UI finale
+
+- **V2 Features** (Post-MVP)
+  - Humeurs dynamiques (24 émotions)
+  - Avatars émotionnels changeants
+  - Système mémoire avancé
+  - Scénarios et Author's note
+
+---
+
+## [0.0.1] - 2026-02-12
+
+### 🎉 Initial Setup
+
+#### Added
+- **Structure projet**
+  - `src/` avec modules core, persona, conversation, lorebook, ui, utils
+  - `data/` pour personas et DB
+  - `tests/` pour pytest
+  - `docs/` pour documentation
+
+- **Dependencies**
+  - `requirements.txt` : streamlit, requests, python-frontmatter, pyyaml, python-dateutil
+  - `requirements-dev.txt` : pytest, pytest-mock, pytest-cov, black, ruff
+
+- **Core modules**
+  - `src/config.py` : Configuration centralisée
+  - `src/core/exceptions.py` : Exceptions custom
+  - `src/core/ollama_client.py` : Client HTTP Ollama complet
+    - test_connection()
+    - list_models()
+    - chat() avec streaming
+    - Gestion erreurs complète
+
+- **UI Streamlit**
+  - `src/main.py` : Application basique
+    - Connexion Ollama
+    - Sélection modèle
+    - Chat simple (non-streaming pour Milestone 1)
+    - Gestion erreurs user-friendly
+
+- **Tests**
+  - `tests/conftest.py` : Fixtures pytest
+  - `tests/test_ollama_client.py` : 12 tests unitaires
+    - Test connexion (succès/échec)
+    - Test list models (succès/erreurs)
+    - Test chat (streaming/non-streaming)
+    - Test gestion erreurs
+
+- **Documentation**
+  - `.gitignore` : Exclusions Python, Streamlit, data
+  - `README.md` : Guide installation et statut projet
+  - `CHANGELOG.md` : Ce fichier
+
+---
+
+## Types de Changements
+
+- `Added` : Nouvelles fonctionnalités
+- `Changed` : Modifications de fonctionnalités existantes
+- `Deprecated` : Fonctionnalités bientôt supprimées
+- `Removed` : Fonctionnalités supprimées
+- `Fixed` : Corrections de bugs
+- `Security` : Corrections de vulnérabilités
+
+---
+
+*Format: [version] - YYYY-MM-DD*

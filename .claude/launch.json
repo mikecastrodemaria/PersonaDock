@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "PersonaDock UI (Streamlit)",
+      "runtimeExecutable": "streamlit",
+      "runtimeArgs": ["run", "src/main.py"],
+      "port": 8501
+    },
+    {
+      "name": "Ollama LLM Server",
+      "runtimeExecutable": "ollama",
+      "runtimeArgs": ["serve"],
+      "port": 11434
+    }
+  ]
+}
