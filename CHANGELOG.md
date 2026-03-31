@@ -7,6 +7,108 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ---
 
+## [1.2.1] - 2026-03-27
+
+### 🖼️ Avatars dans le Chat + Batch Upload Émotions
+
+#### Added
+- **Avatar persona dans le chat** — L'image par défaut (ou "neutre") du persona s'affiche à côté de chaque message assistant
+- **Batch upload d'émotions** — Upload de plusieurs images d'un coup avec détection automatique de l'émotion depuis le nom de fichier
+  - Pattern reconnu : `{nom}-{émotion}.{ext}` (ex: `NEXUS-7-neutre.jpg`, `calme.png`, `en_colere.webp`)
+  - Prévisualisation avant import avec détection des doublons et conflits
+  - Barre de progression pendant l'import
+  - Reset automatique du file uploader après import réussi
+  - Référence dépliable des 24 noms d'émotions
+
+#### Changed
+- `src/main.py` — Import `get_avatar_path`, helper `get_assistant_avatar()`, passage de l'avatar aux 3 points `st.chat_message("assistant")`
+- `src/ui/emotion_manager.py` — Ajout de `detect_mood_from_filename()`, section UI `_render_batch_upload()`, reset via compteur session_state
+
+---
+
+## [1.2.0] - 2026-03-27
+
+### 🚀 MVP Complet — Features manquantes du Cahier des Charges + Personas + Optimisations Images
+
+#### Added — Features MVP manquantes (Cahier des Charges §3.1)
+
+- **📤 Import/Export Personas** (`src/persona/manager.py`, `src/ui/persona_editor.py`)
+  - `export_persona()` — Export en JSON avec tous les champs + `_format_version` et `_exported_at`
+  - `import_persona()` — Import depuis JSON ou YAML, gestion des ID dupliqués
+  - Bouton 📤 Exporter (download JSON) dans l'éditeur de persona
+  - File uploader 📥 Importer (JSON/YAML/YML) en haut de l'éditeur
+
+- **📦 Archivage de conversations** (`src/main.py`)
+  - Bouton 📦 pour archiver chaque conversation dans le sidebar
+  - Checkbox "📦 Voir les archives" pour afficher/désarchiver les conversations
+  - Bouton 📤 pour désarchiver
+
+- **🔍 Recherche de conversations** (`src/main.py`)
+  - Champ de recherche "🔍 Rechercher" dans le sidebar
+  - Recherche par titre et contenu des messages via `search_conversations()`
+
+- **⏹️ Arrêt de génération (Stop Streaming)** (`src/main.py`)
+  - Sauvegarde progressive en `session_state.partial_response` pendant le streaming
+  - Cliquer n'importe où pendant la génération interrompt le stream
+  - Réponse partielle sauvegardée en DB avec mention *[Génération interrompue]*
+  - Message d'indication "⏹️ Cliquez n'importe où pour arrêter la génération"
+
+- **🔄 Reset Contexte** (`src/main.py`)
+  - Bouton "🔄 Reset contexte" dans l'expander Active Configuration
+  - Vide le contexte en mémoire sans supprimer l'historique en base de données
+  - Permet de repartir d'un prompt propre tout en conservant la trace DB
+
+- **5 Personas pré-configurés** (`data/personas/`)
+  - 🎭 **Éléna Morel** — Femme, 28 ans, journaliste d'investigation parisienne
+  - 🎭 **Victor Beaumont** — Homme, 72 ans, ancien commissaire retraité
+  - 🎭 **Zoé Chen** — Femme, 19 ans, étudiante en info / streameuse Twitch
+  - 🎭 **Marcus Wade** — Homme, 34 ans, chef cuisinier américain à Paris
+  - 🤖 **NEXUS-7** — IA de 7ème génération, conscience émergente
+  - Chaque persona inclut : identity, system prompt, style, 4-5 lorebook entries, scenario
+
+#### Changed — Améliorations
+
+- **👁️ Aperçu Markdown dans l'éditeur** (`src/ui/persona_editor.py`)
+  - Mode Aperçu par défaut — contenu affiché en markdown rendu (bold, italiques, listes, headers)
+  - Toggle "✏️ Éditer" pour basculer en mode édition (text areas bruts)
+  - Sections collapsibles par champ (Identity, System Prompt, Style, Author's Note, Scenario)
+
+- **🖼️ Optimisation avatars** (`src/ui/emotion_manager.py`, `src/config.py`)
+  - Auto-resize à **512×512** pixels (Lanczos) lors de l'upload
+  - JPG/JPEG sauvés en **qualité 85%** optimisée (~100 Ko au lieu de ~1 Mo)
+  - PNG optimisés, WebP qualité 85%, GIF gardés tels quels (animation)
+  - Nouveau format autorisé : **GIF** (en plus de PNG, JPG, JPEG, WebP)
+  - Nouvelle constante `AVATAR_TARGET_SIZE = (512, 512)`
+
+- **🛠️ Script `start.sh` amélioré**
+  - Message d'erreur corrigé quand le venv n'existe pas
+  - Propose `bash install.sh` en priorité + instructions manuelles dans le bon ordre
+
+- **Version** mise à jour : `APP_VERSION = "1.2.0"`
+
+#### Architecture
+```
+Fichiers modifiés :
+├── src/config.py                    # AVATAR_TARGET_SIZE, GIF support, version bump
+├── src/main.py                      # Archive, Search, Stop, Reset Context
+├── src/persona/manager.py           # export_persona(), import_persona()
+├── src/ui/persona_editor.py         # Import/Export UI, Preview/Edit toggle
+├── src/ui/emotion_manager.py        # Auto-resize 512x512, Pillow, format optimize
+├── start.sh                         # Fix error message
+│
+Fichiers ajoutés :
+├── data/personas/elena_morel_001.md
+├── data/personas/victor_beaumont_001.md
+├── data/personas/zoe_chen_001.md
+├── data/personas/marcus_wade_001.md
+└── data/personas/nexus_7_001.md
+```
+
+#### Tests
+- **74/80 tests passing** — Aucune régression (6 failures pré-existantes non liées)
+
+---
+
 ## [1.1.0] - 2026-03-14
 
 ### 🎨 Éditeur de Personas + Gestionnaire d'Images Émotionnelles

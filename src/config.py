@@ -22,6 +22,11 @@ MAX_HISTORY_MESSAGES = 20
 DEFAULT_TEMPERATURE = 0.9
 DEFAULT_TOP_P = 0.95
 STREAMING_ENABLED = True  # Enable real-time token streaming
+DEFAULT_NUM_PREDICT = 4096  # Max tokens per response (anti-loop safety)
+DEFAULT_REPEAT_PENALTY = 1.3  # Penalize repeated tokens (1.0 = no penalty, higher = more variety)
+DEFAULT_REPEAT_LAST_N = 256  # How many tokens back to check for repetition
+REPETITION_WINDOW = 200  # Characters to check for repetition
+REPETITION_THRESHOLD = 3  # Stop if same block repeats N times
 
 # Lorebook
 MAX_LORE_ENTRIES = 5
@@ -29,10 +34,11 @@ MAX_LORE_TOKENS = 500
 
 # Avatars / Images
 AVATAR_MAX_SIZE_MB = 5
-AVATAR_ALLOWED_EXTENSIONS = ["png", "jpg", "jpeg", "webp"]
+AVATAR_TARGET_SIZE = (512, 512)  # Auto-resize uploaded avatars to this size
+AVATAR_ALLOWED_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif"]
 
 # Mood System (V2)
-MOOD_DETECTION_ENABLED = False  # Will be per-persona in V2
+MOOD_DETECTION_ENABLED = True  # Keyword-based mood detection
 MOOD_UPDATE_FREQUENCY = 50  # Check every N tokens
 MOOD_SENSITIVITY = 0.7  # 0.0-1.0
 
@@ -57,7 +63,7 @@ MOOD_DISPLAY_NAMES = {
 
 # App
 APP_TITLE = "PersonaDock"
-APP_VERSION = "0.1.0-dev"
+APP_VERSION = "1.2.1"
 PAGE_ICON = "🎭"
 
 # Ensure directories exist

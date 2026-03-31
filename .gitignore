@@ -45,6 +45,8 @@ data/exports/*
 !data/exports/.gitkeep
 logs/*.log
 !logs/.gitkeep
+data/user_settings.json
+data/avatars/
 
 # Configuration
 .env

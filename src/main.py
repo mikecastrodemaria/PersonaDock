@@ -7,6 +7,7 @@ import streamlit as st
 import base64
 from pathlib import Path
 import sys
+from PIL import Image
 
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent))
@@ -18,9 +19,18 @@ from config import (
     OLLAMA_BASE_URL,
     PERSONAS_DIR,
     DB_PATH,
+    DATA_DIR,
     SETTINGS_PATH,
+    AVATAR_ALLOWED_EXTENSIONS,
+    DEFAULT_NUM_PREDICT,
+    DEFAULT_REPEAT_PENALTY,
+    DEFAULT_REPEAT_LAST_N,
+    REPETITION_WINDOW,
+    REPETITION_THRESHOLD,
+    MOOD_DETECTION_ENABLED,
     ensure_data_dirs
 )
+from mood_detector import detect_mood
 from core.ollama_client import OllamaClient
 from core.database import Database
 from core.settings import SettingsManager
@@ -35,6 +45,7 @@ from persona.models import Persona
 from conversation.manager import ConversationManager
 from conversation.context_builder import ContextBuilder
 from ui.persona_editor import render_persona_editor
+from ui.emotion_manager import get_avatar_path
 
 # Page config
 st.set_page_config(
@@ -43,8 +54,107 @@ st.set_page_config(
     layout="wide"
 )
 
+# Custom CSS: chat input pinned to bottom + responsive + 4-line height
+st.markdown("""
+<style>
+/* Pin chat input to bottom, aligned with main content column */
+[data-testid="stChatInput"] {
+    position: fixed !important;
+    bottom: 0 !important;
+    z-index: 999 !important;
+    left: auto !important;
+    right: 0 !important;
+    width: calc(100% - 22rem) !important;
+    min-width: 400px !important;
+    background: var(--background-color, #0e1117) !important;
+    padding: 8px 2rem 12px 2rem !important;
+    box-sizing: border-box !important;
+}
+/* Textarea: 4-line min height, resizable */
+[data-testid="stChatInput"] textarea {
+    min-height: 96px !important;
+    max-height: 300px !important;
+    resize: vertical !important;
+    overflow-y: auto !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+}
+/* Add bottom padding so messages aren't hidden behind input */
+[data-testid="stMainBlockContainer"] {
+    padding-bottom: 160px !important;
+    padding-top: 0.5rem !important;
+}
+/* Reduce top gap above tabs */
+[data-testid="stMainBlockContainer"] > div:first-child {
+    padding-top: 0 !important;
+}
+.stTabs {
+    margin-top: 0 !important;
+}
+/* Disable native Streamlit image zoom (loupe overlay) */
+[data-testid="stImage"] button {
+    display: none !important;
+}
+[data-testid="stImage"] img {
+    cursor: default !important;
+    pointer-events: none !important;
+}
+/* Mood avatar load animation */
+@keyframes moodReveal {
+    0%   { opacity: 0; transform: scale(0.88); filter: blur(4px); }
+    60%  { opacity: 1; filter: blur(0px); }
+    100% { opacity: 1; transform: scale(1); filter: blur(0px); }
+}
+[data-testid="stImage"] img {
+    animation: moodReveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+</style>
+""", unsafe_allow_html=True)
+
 # Ensure data directories exist
 ensure_data_dirs()
+
+
+def get_user_profile():
+    """Get the user's display name and avatar path.
+
+    Returns:
+        Tuple of (name: str or None, avatar_path: str or None)
+    """
+    settings = st.session_state.get("settings_manager")
+    if not settings:
+        return None, None
+
+    name = settings.get('user_name') or None
+    avatar_rel = settings.get('user_avatar')
+    avatar_path = None
+    if avatar_rel:
+        abs_path = DATA_DIR / avatar_rel
+        if abs_path.exists():
+            avatar_path = str(abs_path)
+
+    return name, avatar_path
+
+
+def get_assistant_avatar(mood: str = None) -> str | None:
+    """Return the avatar path for the current persona, using the given mood.
+
+    Falls back to 'neutre' then 'default' if no image exists for that mood.
+    """
+    persona = st.session_state.get("selected_persona")
+    if not persona:
+        return None
+
+    for candidate in filter(None, [mood, "neutre", "default"]):
+        path = get_avatar_path(persona, candidate)
+        if path:
+            return str(path)
+
+    return None
+
+
+# 1x1 transparent pixel — used as invisible chat bubble icon
+_BLANK_AVATAR = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
 
 
 def init_session_state():
@@ -97,6 +207,22 @@ def init_session_state():
 
     if "editor_mode" not in st.session_state:
         st.session_state.editor_mode = None
+
+    # Stop streaming state (Feature #4)
+    if "streaming_active" not in st.session_state:
+        st.session_state.streaming_active = False
+
+    if "partial_response" not in st.session_state:
+        st.session_state.partial_response = None
+
+    # Current detected mood for avatar display
+    if "current_mood" not in st.session_state:
+        st.session_state.current_mood = None
+
+    # Conversation mode: index of currently viewed exchange (0 = latest)
+    if "conv_mode_index" not in st.session_state:
+        st.session_state.conv_mode_index = 0
+
 
     # Load saved settings on first run
     if "settings_loaded" not in st.session_state:
@@ -165,7 +291,7 @@ def render_sidebar():
     with st.sidebar:
         # Header
         st.title(f"{PAGE_ICON} {APP_TITLE}")
-        st.caption(f"v{APP_VERSION} - MVP v1.0")
+        st.caption(f"v{APP_VERSION}")
 
         st.divider()
 
@@ -212,7 +338,9 @@ def render_sidebar():
             # If persona changed, reload conversations and save
             if st.session_state.selected_persona != new_persona:
                 st.session_state.selected_persona = new_persona
+                st.session_state.current_mood = None
                 load_conversations_for_persona(new_persona.id)
+
                 save_settings()  # Save selected persona
 
             # Show persona info
@@ -242,10 +370,32 @@ def render_sidebar():
             else:
                 st.error("Select persona and model first!")
 
-        # List conversations
-        if st.session_state.available_conversations:
+        # Search input (Feature #3)
+        search_query = st.text_input("🔍 Rechercher", key="conv_search", placeholder="Titre ou contenu...")
+
+        # Archive toggle (Feature #2)
+        show_archived = st.checkbox("📦 Voir les archives", key="show_archived")
+
+        # Build conversation list based on search and archive filters
+        if search_query:
+            # Search conversations
+            convs = st.session_state.conversation_manager.search_conversations(
+                query=search_query,
+                persona_id=st.session_state.selected_persona.id if st.session_state.selected_persona else None
+            )
+        elif show_archived:
+            # Show archived conversations
+            convs = st.session_state.conversation_manager.list_conversations(
+                persona_id=st.session_state.selected_persona.id if st.session_state.selected_persona else None,
+                archived=True,
+                limit=50
+            )
+        else:
+            # Default: show active conversations
             convs = st.session_state.available_conversations
 
+        # List conversations
+        if convs:
             st.caption(f"{len(convs)} conversation(s)")
 
             for conv in convs[:10]:  # Limit to 10 most recent
@@ -257,8 +407,44 @@ def render_sidebar():
 
                 button_label = f"{'▶️ ' if is_current else ''}{conv.title}"
 
-                if st.button(button_label, key=f"conv_{conv.id}", use_container_width=True):
-                    load_conversation(conv.id)
+                # Use columns for conversation button + action buttons
+                is_archived = show_archived or (search_query and getattr(conv, 'archived', False))
+                if is_archived:
+                    col_conv, col_action1, col_action2 = st.columns([5, 1, 1])
+                else:
+                    col_conv, col_action1 = st.columns([5, 1])
+                    col_action2 = None
+
+                with col_conv:
+                    if st.button(button_label, key=f"conv_{conv.id}", use_container_width=True):
+                        load_conversation(conv.id)
+                with col_action1:
+                    if is_archived:
+                        if st.button("📤", key=f"unarchive_{conv.id}", help="Désarchiver"):
+                            st.session_state.conversation_manager.update_conversation(conv.id, archived=False)
+                            load_conversations_for_persona(
+                                st.session_state.selected_persona.id if st.session_state.selected_persona else None
+                            )
+                            st.rerun()
+                    else:
+                        if st.button("📦", key=f"archive_{conv.id}", help="Archiver"):
+                            st.session_state.conversation_manager.update_conversation(conv.id, archived=True)
+                            load_conversations_for_persona(
+                                st.session_state.selected_persona.id if st.session_state.selected_persona else None
+                            )
+                            st.rerun()
+                if col_action2 is not None:
+                    with col_action2:
+                        if st.button("🗑️", key=f"delete_arch_{conv.id}", help="Supprimer définitivement"):
+                            st.session_state.conversation_manager.delete_conversation(conv.id)
+                            if (st.session_state.current_conversation and
+                                    st.session_state.current_conversation.id == conv.id):
+                                st.session_state.current_conversation = None
+                                st.session_state.messages = []
+                            load_conversations_for_persona(
+                                st.session_state.selected_persona.id if st.session_state.selected_persona else None
+                            )
+                            st.rerun()
 
             # Show more options
             if len(convs) > 10:
@@ -266,7 +452,12 @@ def render_sidebar():
 
         else:
             if st.session_state.selected_persona:
-                st.info("No conversations yet.\nClick '➕ New Conversation'")
+                if search_query:
+                    st.info("Aucun résultat pour cette recherche.")
+                elif show_archived:
+                    st.info("Aucune conversation archivée.")
+                else:
+                    st.info("No conversations yet.\nClick '➕ New Conversation'")
 
         st.divider()
 
@@ -336,6 +527,51 @@ def render_sidebar():
             st.metric("Messages", stats['messages'])
             st.caption(f"DB Size: {stats['size_mb']:.2f} MB")
 
+        # === USER PROFILE ===
+        with st.expander("👤 Mon Profil", expanded=False):
+            # User display name
+            current_user_name = st.session_state.settings_manager.get('user_name', '')
+            new_user_name = st.text_input(
+                "Nom affiché",
+                value=current_user_name,
+                placeholder="Votre nom...",
+                key="user_name_input",
+            )
+            if new_user_name != current_user_name:
+                st.session_state.settings_manager.set('user_name', new_user_name)
+                st.session_state.settings_manager.save()
+
+            # User avatar upload
+            user_avatar_rel = st.session_state.settings_manager.get('user_avatar', None)
+            if user_avatar_rel:
+                user_avatar_abs = DATA_DIR / user_avatar_rel
+                if user_avatar_abs.exists():
+                    st.image(str(user_avatar_abs), width=120, caption="Avatar actuel")
+
+            user_avatar_file = st.file_uploader(
+                "Changer mon avatar",
+                type=AVATAR_ALLOWED_EXTENSIONS,
+                key="user_avatar_upload",
+            )
+            if user_avatar_file:
+                try:
+                    from ui.emotion_manager import save_avatar_image
+                    rel_path = save_avatar_image("_user_profile", "default", user_avatar_file)
+                    st.session_state.settings_manager.set('user_avatar', rel_path)
+                    st.session_state.settings_manager.save()
+                    st.success("Avatar mis à jour !")
+                    st.rerun()
+                except ValueError as e:
+                    st.error(str(e))
+
+            if user_avatar_rel:
+                if st.button("🗑️ Supprimer mon avatar", key="remove_user_avatar"):
+                    from ui.emotion_manager import remove_avatar_image
+                    remove_avatar_image("_user_profile", "default")
+                    st.session_state.settings_manager.set('user_avatar', None)
+                    st.session_state.settings_manager.save()
+                    st.rerun()
+
         # === SETTINGS ===
         with st.expander("⚙️ Settings", expanded=False):
             st.subheader("Communication Language")
@@ -375,6 +611,37 @@ def render_sidebar():
                 st.session_state.settings_manager.set('communication_language', new_lang)
                 st.session_state.settings_manager.save()
                 st.success(f"Language set to: {lang_options[new_lang]}")
+
+            st.divider()
+            st.subheader("Position des avatars")
+            current_pos = st.session_state.settings_manager.get('avatar_position', 'left')
+            pos_options = {
+                'left':        '⬅️ Gauche (persona à gauche)',
+                'right':       '➡️ Droite (persona à droite)',
+                'alternating': '↔️ Quinconce (alternance)',
+            }
+            new_pos = st.selectbox(
+                "Position",
+                options=list(pos_options.keys()),
+                format_func=lambda x: pos_options[x],
+                index=list(pos_options.keys()).index(current_pos),
+            )
+            if new_pos != current_pos:
+                st.session_state.settings_manager.set('avatar_position', new_pos)
+                st.session_state.settings_manager.save()
+                st.rerun()
+
+            st.divider()
+            conv_mode = st.session_state.settings_manager.get('conversation_mode', False)
+            new_conv_mode = st.toggle(
+                "💬 Mode Conversation",
+                value=conv_mode,
+                help="Affiche un seul échange à la fois, face-à-face",
+            )
+            if new_conv_mode != conv_mode:
+                st.session_state.settings_manager.set('conversation_mode', new_conv_mode)
+                st.session_state.settings_manager.save()
+                st.rerun()
 
         # === LOREBOOK DEBUG ===
         if st.session_state.get('injected_lore_debug'):
@@ -479,6 +746,10 @@ def load_conversation(conversation_id: str):
             for msg in messages
         ]
 
+        # Reset mood and conversation mode index on conversation change
+        st.session_state.current_mood = None
+        st.session_state.conv_mode_index = 0
+
         st.rerun()
 
     except ConversationNotFoundError as e:
@@ -489,16 +760,30 @@ def load_conversation(conversation_id: str):
 
 def render_chat():
     """Render main chat interface"""
-    # Title
-    col1, col2 = st.columns([3, 1])
+    # Handle interrupted streaming (partial response saved before rerun)
+    if st.session_state.get("partial_response") and st.session_state.current_conversation:
+        partial = st.session_state.partial_response
+        st.session_state.partial_response = None
+        st.session_state.streaming_active = False
+        if partial.strip():
+            st.session_state.conversation_manager.add_message(
+                conversation_id=st.session_state.current_conversation.id,
+                role="assistant",
+                content=partial + "\n\n*[Génération interrompue]*"
+            )
+            st.session_state.messages.append({
+                "role": "assistant",
+                "content": partial + "\n\n*[Génération interrompue]*"
+            })
+
+    # Title — compact 2-column header
+    col1, col2 = st.columns([4, 1])
     with col1:
         if st.session_state.current_conversation:
-            st.title(f"💬 {st.session_state.current_conversation.title}")
+            st.subheader(f"💬 {st.session_state.current_conversation.title}", divider=False)
         else:
-            st.title("💬 Chat")
-
+            st.subheader("💬 Chat", divider=False)
     with col2:
-        # Token estimate
         if st.session_state.messages:
             token_count = ContextBuilder.estimate_token_count(st.session_state.messages)
             st.caption(f"~{token_count} tokens")
@@ -530,11 +815,16 @@ def render_chat():
         st.write(f"**Messages:** {st.session_state.conversation_manager.get_message_count(conv.id)}")
 
         # Actions
-        col1, col2 = st.columns(2)
+        col1, col2, col3 = st.columns(3)
         with col1:
             if st.button("🏷️ Rename"):
                 st.session_state.show_rename_dialog = True
         with col2:
+            if st.button("🔄 Reset contexte", help="Repart d'un contexte vide sans supprimer l'historique"):
+                st.session_state.messages = []
+                st.success("Contexte réinitialisé ! L'historique DB est préservé.")
+                st.rerun()
+        with col3:
             if st.button("🗑️ Delete"):
                 st.session_state.show_delete_dialog = True
 
@@ -585,26 +875,17 @@ def render_chat():
                 st.session_state.show_delete_dialog = False
                 st.rerun()
 
-    # Display chat history
-    for message in st.session_state.messages:
-        role = message["role"]
-        if role == "system":
-            continue  # Don't display system messages
-
-        with st.chat_message(role):
-            st.markdown(message["content"])
-
-            # Display attached images if present
-            if "images" in message and message["images"]:
-                for img_data in message["images"]:
-                    if img_data.startswith("data:image"):
-                        st.image(img_data, width=300)
+    # --- Capture chat input FIRST (before rendering messages) ---
+    # This ensures Streamlit processes input, we add to messages, then render all in order
+    # Default avatar (no mood) — used as fallback when a message has no mood stored
+    default_assistant_avatar = get_assistant_avatar()
+    persona_name = st.session_state.selected_persona.name if st.session_state.selected_persona else None
+    user_name, user_avatar = get_user_profile()
 
     # Vision support: Image upload for vision-enabled models
     uploaded_images = None
     if st.session_state.selected_model:
         is_vision = st.session_state.ollama_client.is_vision_model(st.session_state.selected_model)
-
         if is_vision:
             st.info("📷 **Vision Mode Active** - You can upload images!")
             uploaded_images = st.file_uploader(
@@ -615,22 +896,24 @@ def render_chat():
                 help="Upload images for the model to analyze"
             )
 
-    # Chat input
-    if prompt := st.chat_input("Type a message..."):
+    # Capture prompt (widget renders at bottom of page automatically)
+    prompt = st.chat_input("Type a message...")
+
+    # If user sent a prompt, process images and add user message to history BEFORE rendering
+    pending_prompt = None
+    image_data_list = []
+    if prompt:
         persona = st.session_state.selected_persona
         conv = st.session_state.current_conversation
 
         # Process uploaded images
-        image_data_list = []
         if uploaded_images:
             for uploaded_file in uploaded_images:
                 try:
-                    # Read and encode image
                     image_bytes = uploaded_file.read()
                     image_b64 = base64.b64encode(image_bytes).decode('utf-8')
                     image_data_list.append(image_b64)
 
-                    # Create data URL for display
                     file_type = uploaded_file.type.split('/')[-1]
                     data_url = f"data:image/{file_type};base64,{image_b64}"
                     st.session_state.messages.append({
@@ -653,87 +936,331 @@ def render_chat():
             st.error(f"Error saving message: {e}")
             return
 
-        # Add to display
+        # Add user message to history so it renders with the rest
         user_msg = {"role": "user", "content": prompt}
         if image_data_list:
-            # Store base64 images for Ollama API
             user_msg["images_b64"] = image_data_list
         st.session_state.messages.append(user_msg)
+        st.session_state.conv_mode_index = 0  # Jump to latest on new message
+        pending_prompt = prompt  # Mark that we need to generate a response
 
-        with st.chat_message("user"):
-            st.markdown(prompt)
-            # Display uploaded images
-            if uploaded_images:
-                for img in uploaded_images:
-                    st.image(img, width=300)
+    avatar_position = st.session_state.settings_manager.get('avatar_position', 'left')
 
-        # Build context and generate response
+    def _avatar_col(avatar, mood_label, name):
+        """Render avatar image + mood label + persona name in a column."""
+        if avatar:
+            st.image(avatar, width=150)
+        if mood_label:
+            st.caption(f"_{mood_label}_")
+        if name:
+            st.caption(name)
+
+    def _render_message(role, content, images=None, assistant_idx=0, mood=None):
+        """Render a chat message with per-message avatar (mood-aware)."""
+        if role == "assistant":
+            msg_avatar = get_assistant_avatar(mood) or default_assistant_avatar
+            mood_label = mood.replace("_", " ") if mood else None
+
+            if avatar_position == 'right':
+                _on_left = False
+            elif avatar_position == 'alternating':
+                _on_left = (assistant_idx % 2 == 0)
+            else:
+                _on_left = True
+
+            with st.chat_message("assistant", avatar=_BLANK_AVATAR):
+                if msg_avatar or persona_name:
+                    if _on_left:
+                        col_img, col_text = st.columns([1, 5])
+                        with col_img:
+                            _avatar_col(msg_avatar, mood_label, persona_name)
+                        with col_text:
+                            st.markdown(content)
+                            if images:
+                                for d in images:
+                                    if d.startswith("data:image"):
+                                        st.image(d, width=300)
+                    else:
+                        col_text, col_img = st.columns([5, 1])
+                        with col_text:
+                            st.markdown(content)
+                            if images:
+                                for d in images:
+                                    if d.startswith("data:image"):
+                                        st.image(d, width=300)
+                        with col_img:
+                            _avatar_col(msg_avatar, mood_label, persona_name)
+                else:
+                    st.markdown(content)
+
+        elif role == "user":
+            _user_on_right = (avatar_position != 'right')
+            with st.chat_message("user", avatar=_BLANK_AVATAR):
+                if user_avatar or user_name:
+                    if _user_on_right:
+                        col_text, col_img = st.columns([5, 1])
+                        with col_text:
+                            st.markdown(content)
+                        with col_img:
+                            if user_avatar:
+                                st.image(user_avatar, width=150)
+                            if user_name:
+                                st.caption(user_name)
+                    else:
+                        col_img, col_text = st.columns([1, 5])
+                        with col_img:
+                            if user_avatar:
+                                st.image(user_avatar, width=150)
+                            if user_name:
+                                st.caption(user_name)
+                        with col_text:
+                            st.markdown(content)
+                else:
+                    st.markdown(content)
+        else:
+            with st.chat_message(role):
+                st.markdown(content)
+
+    # --- Build list of exchanges: [(user_msg, assistant_msg_or_None), ...] ---
+    _exchanges = []
+    _pending_user = None
+    for _m in st.session_state.messages:
+        if _m["role"] == "system":
+            continue
+        if _m["role"] == "user":
+            if _pending_user is not None:
+                _exchanges.append((_pending_user, None))
+            _pending_user = _m
+        elif _m["role"] == "assistant" and _pending_user is not None:
+            _exchanges.append((_pending_user, _m))
+            _pending_user = None
+    if _pending_user is not None:
+        _exchanges.append((_pending_user, None))
+
+    conv_mode = st.session_state.settings_manager.get('conversation_mode', False)
+
+    # Initialise before branching so both paths can reference these safely
+    _conv_stream_placeholder = None
+    _mood_placeholder = None
+    _ai_render = 0
+
+    if conv_mode and _exchanges:
+        # Reset index to 0 (latest) when a new message arrives
+        if st.session_state.conv_mode_index > len(_exchanges) - 1:
+            st.session_state.conv_mode_index = 0
+
+        total = len(_exchanges)
+        # index 0 = latest exchange
+        view_idx = total - 1 - st.session_state.conv_mode_index
+        user_msg, asst_msg = _exchanges[view_idx]
+        asst_mood = asst_msg.get("mood") if asst_msg else None
+        msg_avatar = get_assistant_avatar(asst_mood) or default_assistant_avatar
+
+        # Navigation bar
+        nav_col1, nav_col2, nav_col3 = st.columns([1, 3, 1])
+        with nav_col1:
+            if st.button("◀", disabled=(st.session_state.conv_mode_index >= total - 1),
+                         help="Échange précédent", use_container_width=True):
+                st.session_state.conv_mode_index += 1
+                st.rerun()
+        with nav_col2:
+            st.caption(f"Échange {total - st.session_state.conv_mode_index} / {total}")
+        with nav_col3:
+            if st.button("▶", disabled=(st.session_state.conv_mode_index <= 0),
+                         help="Échange suivant", use_container_width=True):
+                st.session_state.conv_mode_index -= 1
+                st.rerun()
+
+        st.divider()
+
+        # Layout: [user photo] | [dialogue centre] | [persona photo]
+        col_left, col_mid, col_right = st.columns([1, 3, 1])
+
+        with col_left:
+            if user_avatar:
+                st.image(user_avatar, width=150)
+            st.caption(user_name or "Vous")
+
+        with col_right:
+            if msg_avatar:
+                st.image(msg_avatar, width=150)
+            if persona_name:
+                st.caption(persona_name)
+            if asst_mood:
+                st.caption(f"*{asst_mood.replace('_', ' ')}*")
+            elif pending_prompt:
+                # Will be filled after streaming completes
+                _mood_placeholder = st.empty()
+
+        with col_mid:
+            # User message
+            st.markdown(
+                f"<div style='padding: 10px 14px; "
+                f"background: rgba(255,255,255,0.05); border-radius: 10px; "
+                f"border-left: 3px solid #666; margin-bottom: 12px;'>"
+                f"{user_msg['content']}</div>",
+                unsafe_allow_html=True
+            )
+            # Assistant message or streaming placeholder
+            if asst_msg:
+                st.markdown(
+                    f"<div style='padding: 10px 14px; "
+                    f"background: rgba(255,255,255,0.05); border-radius: 10px; "
+                    f"border-right: 3px solid #4a9eff; margin-top: 4px;'>"
+                    f"{asst_msg['content']}</div>",
+                    unsafe_allow_html=True
+                )
+            elif pending_prompt:
+                # Streaming will write here
+                _conv_stream_placeholder = st.empty()
+            else:
+                st.caption("_(en attente de réponse...)_")
+
+    else:
+        # --- Normal mode: display ALL messages ---
+        for message in st.session_state.messages:
+            role = message["role"]
+            if role == "system":
+                continue
+            _render_message(role, message["content"], message.get("images"),
+                            assistant_idx=_ai_render, mood=message.get("mood"))
+            if role == "assistant":
+                _ai_render += 1
+
+    # --- Generate and stream assistant response if user just sent a prompt ---
+    if pending_prompt:
+        persona = st.session_state.selected_persona
+        conv = st.session_state.current_conversation
+
         try:
-            # Milestone 4: Use build_messages_with_lore for lorebook injection
-            is_first = len(st.session_state.messages) == 1  # Check if first message
-
-            # Get user language preference from settings
+            is_first = len(st.session_state.messages) == 1
             user_lang = st.session_state.settings_manager.get('communication_language', 'auto')
 
             messages_for_ollama, injected_lore = ContextBuilder.build_messages_with_lore(
                 persona=persona,
-                conversation_history=st.session_state.messages[:-1],  # Exclude current message
-                user_message=prompt,
+                conversation_history=st.session_state.messages[:-1],
+                user_message=pending_prompt,
                 is_first_message=is_first,
                 user_language_preference=user_lang
             )
 
-            # Store debug info in session state
             st.session_state.injected_lore_debug = injected_lore
 
-            # Generate response with streaming (Milestone 5)
-            with st.chat_message("assistant"):
-                from config import STREAMING_ENABLED
+            from config import STREAMING_ENABLED
 
-                # Prepare images for vision models
-                images_for_api = None
-                if image_data_list:
-                    images_for_api = image_data_list
+            # --- Resolve streaming container ---
+            # Conv mode: stream directly into col_mid placeholder (no avatar block rendered)
+            # Normal mode: wrap in st.chat_message with avatar columns
+            def _detect_repetition(text: str) -> bool:
+                if len(text) < REPETITION_WINDOW * 2:
+                    return False
+                window = text[-REPETITION_WINDOW:]
+                search_zone = text[-(REPETITION_WINDOW * (REPETITION_THRESHOLD + 1)):]
+                return search_zone.count(window) >= REPETITION_THRESHOLD
+
+            def _run_streaming(container):
+                """Run the streaming generation inside the given container."""
+                images_for_api = image_data_list if image_data_list else None
+                chat_options = dict(conv.options) if conv.options else {}
+                if "num_predict" not in chat_options:
+                    chat_options["num_predict"] = DEFAULT_NUM_PREDICT
+                if "repeat_penalty" not in chat_options:
+                    chat_options["repeat_penalty"] = DEFAULT_REPEAT_PENALTY
+                if "repeat_last_n" not in chat_options:
+                    chat_options["repeat_last_n"] = DEFAULT_REPEAT_LAST_N
 
                 response_generator = st.session_state.ollama_client.chat(
                     model=conv.model_name,
                     messages=messages_for_ollama,
-                    options=conv.options,
+                    options=chat_options,
                     stream=STREAMING_ENABLED,
                     images=images_for_api
                 )
 
-                # Stream to UI with progressive display
-                if STREAMING_ENABLED:
-                    full_response = ""
-                    response_placeholder = st.empty()
+                with container:
+                    if STREAMING_ENABLED:
+                        full_response = ""
+                        response_placeholder = st.empty()
+                        st.session_state.streaming_active = True
+                        st.caption("⏹️ Cliquez n'importe où pour arrêter la génération")
+                        try:
+                            for token in response_generator:
+                                full_response += token
+                                st.session_state.partial_response = full_response
+                                response_placeholder.markdown(full_response + "▌")
+                                if _detect_repetition(full_response):
+                                    full_response += "\n\n*[Répétition détectée — génération arrêtée]*"
+                                    break
+                            st.session_state.partial_response = None
+                            st.session_state.streaming_active = False
+                            response_placeholder.markdown(full_response)
+                            return full_response
+                        except Exception as e:
+                            st.session_state.streaming_active = False
+                            st.session_state.partial_response = None
+                            st.error(f"Streaming interrupted: {str(e)}")
+                            resp = full_response if full_response else "[Streaming error]"
+                            response_placeholder.markdown(resp)
+                            return resp
+                    else:
+                        st.markdown(response_generator)
+                        return response_generator
 
-                    try:
-                        for token in response_generator:
-                            full_response += token
-                            response_placeholder.markdown(full_response + "▌")  # Cursor effect
-
-                        # Final display (remove cursor)
-                        response_placeholder.markdown(full_response)
-                        response = full_response
-                    except Exception as e:
-                        st.error(f"Streaming interrupted: {str(e)}")
-                        response = full_response if full_response else "[Streaming error]"
-                        response_placeholder.markdown(response)
+            if _conv_stream_placeholder is not None:
+                # Conv mode: no chat_message wrapper, stream into col_mid
+                response = _run_streaming(_conv_stream_placeholder)
+            else:
+                # Normal mode: chat_message wrapper with avatar columns
+                if avatar_position == 'right':
+                    _stream_on_left = False
+                elif avatar_position == 'alternating':
+                    _stream_on_left = (_ai_render % 2 == 0)
                 else:
-                    # Non-streaming fallback
-                    response = response_generator
-                    st.markdown(response)
+                    _stream_on_left = True
 
-                # Save complete response to DB
-                st.session_state.conversation_manager.add_message(
-                    conversation_id=conv.id,
-                    role="assistant",
-                    content=response
-                )
+                with st.chat_message("assistant", avatar=_BLANK_AVATAR):
+                    _stream_avatar = default_assistant_avatar
+                    if _stream_avatar or persona_name:
+                        if _stream_on_left:
+                            col_img, col_text = st.columns([1, 5])
+                            with col_img:
+                                if _stream_avatar:
+                                    st.image(_stream_avatar, width=150)
+                                if persona_name:
+                                    st.caption(persona_name)
+                        else:
+                            col_text, col_img = st.columns([5, 1])
+                            with col_img:
+                                if _stream_avatar:
+                                    st.image(_stream_avatar, width=150)
+                                if persona_name:
+                                    st.caption(persona_name)
+                        response = _run_streaming(col_text)
+                    else:
+                        response = _run_streaming(st.container())
 
-                # Add to display
-                st.session_state.messages.append({"role": "assistant", "content": response})
+            # Detect mood from response — stored per message
+            detected_mood = None
+            if MOOD_DETECTION_ENABLED and response:
+                from ui.emotion_manager import get_existing_moods
+                available = get_existing_moods(persona)
+                if available:
+                    detected_mood = detect_mood(response, available_moods=available)
+
+            # In conv mode: update mood label under persona photo
+            if _mood_placeholder is not None and detected_mood:
+                _mood_placeholder.caption(f"*{detected_mood.replace('_', ' ')}*")
+
+            # Save response to DB
+            st.session_state.conversation_manager.add_message(
+                conversation_id=conv.id,
+                role="assistant",
+                content=response
+            )
+            msg = {"role": "assistant", "content": response}
+            if detected_mood:
+                msg["mood"] = detected_mood
+            st.session_state.messages.append(msg)
 
         except OllamaConnectionError as e:
             st.error(f"❌ **Connection Error**\n\n{e}")

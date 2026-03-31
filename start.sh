@@ -25,8 +25,13 @@ elif [ -f "$SCRIPT_DIR/venv/Scripts/activate" ]; then
     echo -e "${GREEN}✓ Virtual environment activated${NC}"
 else
     echo -e "${RED}✗ Virtual environment not found!${NC}"
-    echo -e "${YELLOW}  Create it: python -m venv venv${NC}"
-    echo -e "${YELLOW}  Then: pip install -r requirements.txt${NC}"
+    echo -e "${YELLOW}  Run the installer first:${NC}"
+    echo -e "${CYAN}    bash install.sh${NC}"
+    echo ""
+    echo -e "${YELLOW}  Or manually:${NC}"
+    echo -e "${CYAN}    python3 -m venv venv${NC}"
+    echo -e "${CYAN}    source venv/bin/activate${NC}"
+    echo -e "${CYAN}    pip install -r requirements.txt${NC}"
     exit 1
 fi
 

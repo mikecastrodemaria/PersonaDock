@@ -37,6 +37,7 @@ class Persona:
     model_preference: Optional[str] = None
     temperature: float = 0.9
     top_p: float = 0.95
+    num_predict: Optional[int] = None  # Max tokens per response (None = use global default)
     language: str = "auto"  # "en", "fr", "bilingual", "auto" (detect from user)
     created_at: Optional[datetime] = None
     version: str = "1.0"
@@ -76,10 +77,13 @@ class Persona:
 
     def get_inference_options(self) -> Dict:
         """Get options dict for Ollama inference"""
-        return {
+        options = {
             "temperature": self.temperature,
             "top_p": self.top_p
         }
+        if self.num_predict is not None:
+            options["num_predict"] = self.num_predict
+        return options
 
     def get_enabled_lore_entries(self) -> List[LoreEntry]:
         """Get only enabled lore entries"""

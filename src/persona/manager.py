@@ -1,12 +1,13 @@
 """Persona management - CRUD operations"""
 
+import json
 import uuid
 import shutil
 from pathlib import Path
 from typing import List, Optional, Dict
 from datetime import datetime
 from .parser import PersonaParser
-from .models import Persona
+from .models import Persona, LoreEntry
 from .validator import validate_persona_id_unique
 from core.exceptions import PersonaNotFoundError, PersonaValidationError
 from config import AVATARS_DIR
@@ -365,6 +366,131 @@ class PersonaManager:
         # Add UUID suffix for uniqueness
         unique_suffix = str(uuid.uuid4())[:8]
         return f"{base_id}_{unique_suffix}"
+
+    def export_persona(self, persona_id: str, format: str = "json") -> dict:
+        """Export a persona as a dictionary (JSON-serializable).
+
+        Args:
+            persona_id: ID of the persona to export
+            format: Export format hint ("json" or "yaml"), stored in metadata
+
+        Returns:
+            Dict with all persona fields ready for json.dumps or yaml.dump
+        """
+        persona = self.get_persona(persona_id)
+
+        # Convert lorebook entries to list of dicts
+        lorebook_data = []
+        for entry in persona.lorebook:
+            lorebook_data.append({
+                "title": entry.title,
+                "keywords": entry.keywords,
+                "priority": entry.priority,
+                "content": entry.content,
+                "enabled": entry.enabled,
+                "scope": entry.scope,
+            })
+
+        export_data = {
+            "_format_version": "1.0",
+            "_exported_at": datetime.now().isoformat(),
+            "id": persona.id,
+            "name": persona.name,
+            "type": persona.type,
+            "model_preference": persona.model_preference,
+            "temperature": persona.temperature,
+            "top_p": persona.top_p,
+            "language": persona.language,
+            "version": persona.version,
+            "avatar": persona.avatar,
+            "mood_detection": persona.mood_detection,
+            "identity": persona.identity,
+            "system_prompt": persona.system_prompt,
+            "style_guidelines": persona.style_guidelines,
+            "lorebook": lorebook_data,
+            "authors_note": persona.authors_note,
+            "scenario": persona.scenario,
+        }
+
+        return export_data
+
+    def import_persona(self, data: dict, overwrite: bool = False) -> Persona:
+        """Import a persona from a dictionary (loaded from JSON/YAML).
+
+        Creates a new .md file. If overwrite=False and ID already exists,
+        generates a new ID.
+
+        Args:
+            data: Dict with persona fields (from json.loads or yaml.safe_load)
+            overwrite: If True, overwrite existing persona with same ID
+
+        Returns:
+            The created Persona object
+        """
+        # Extract fields with defaults for missing keys
+        persona_id = data.get("id", self._generate_id(data.get("name", "imported")))
+        name = data.get("name", "Imported Persona")
+
+        # Check ID uniqueness
+        existing_ids = [p.id for p in self.list_personas()]
+        if persona_id in existing_ids:
+            if overwrite:
+                # Delete existing persona first
+                self.delete_persona(persona_id)
+            else:
+                # Generate a new unique ID
+                persona_id = self._generate_id(name)
+
+        # Reconstruct lorebook entries
+        lorebook = []
+        for entry_data in data.get("lorebook", []):
+            try:
+                lore_entry = LoreEntry(
+                    title=entry_data.get("title", "Untitled"),
+                    keywords=entry_data.get("keywords", ["default"]),
+                    priority=entry_data.get("priority", 0),
+                    content=entry_data.get("content", "No content"),
+                    enabled=entry_data.get("enabled", True),
+                    scope=entry_data.get("scope", "global"),
+                )
+                lorebook.append(lore_entry)
+            except (ValueError, TypeError):
+                # Skip invalid entries
+                continue
+
+        # Create persona object
+        persona = Persona(
+            id=persona_id,
+            name=name,
+            type=data.get("type", "roleplay"),
+            model_preference=data.get("model_preference"),
+            temperature=data.get("temperature", 0.9),
+            top_p=data.get("top_p", 0.95),
+            language=data.get("language", "auto"),
+            version=data.get("version", "1.0"),
+            avatar=data.get("avatar", {"default": None, "moods": {}}),
+            mood_detection=data.get("mood_detection", {
+                "enabled": False,
+                "sensitivity": 0.7,
+                "update_frequency": 50,
+            }),
+            identity=data.get("identity", ""),
+            system_prompt=data.get("system_prompt", ""),
+            style_guidelines=data.get("style_guidelines", ""),
+            lorebook=lorebook,
+            authors_note=data.get("authors_note", ""),
+            scenario=data.get("scenario", ""),
+            created_at=datetime.now(),
+            file_path=self.personas_dir / f"{persona_id}.md",
+        )
+
+        # Save to disk
+        PersonaParser.save_file(persona, persona.file_path)
+
+        # Clear cache
+        self._cache.clear()
+
+        return persona
 
     def clear_cache(self) -> None:
         """Clear the persona cache"""

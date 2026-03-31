@@ -7,6 +7,8 @@ Main editor UI that coordinates:
 """
 
 import copy
+import json
+import yaml
 import streamlit as st
 from datetime import datetime
 
@@ -97,7 +99,33 @@ def render_persona_editor():
 # ---------------------------------------------------------------------------
 
 def _render_persona_selector():
-    """Render the persona selector and create buttons."""
+    """Render the persona selector, create buttons, and import."""
+
+    # ── Import section ────────────────────────────────────────────────────
+    uploaded_file = st.file_uploader(
+        "📥 Importer un persona (JSON / YAML)",
+        type=["json", "yaml", "yml"],
+        key="editor_import_file",
+    )
+    if uploaded_file is not None:
+        try:
+            raw = uploaded_file.read().decode("utf-8")
+            if uploaded_file.name.endswith((".yaml", ".yml")):
+                data = yaml.safe_load(raw)
+            else:
+                data = json.loads(raw)
+
+            manager = _get_manager()
+            imported = manager.import_persona(data, overwrite=False)
+            _refresh_personas()
+            st.session_state.editor_persona = copy.deepcopy(imported)
+            st.session_state.editor_mode = "edit"
+            st.success(f"Persona '{imported.name}' importé avec succès !")
+            st.rerun()
+        except Exception as e:
+            st.error(f"Erreur lors de l'import : {e}")
+
+    # ── Selector row ──────────────────────────────────────────────────────
     col_select, col_new, col_template = st.columns([3, 1, 1])
 
     personas = st.session_state.available_personas or []
@@ -301,9 +329,46 @@ def _render_general_tab(persona: Persona):
             key="editor_top_p",
         )
 
-    # ── Content sections ─────────────────────────────────────────────────
-    st.markdown("#### Contenu")
+    col_num_predict, _ = st.columns(2)
+    with col_num_predict:
+        num_predict_options = {
+            "Défaut global (4096)": None,
+            "Très court (128)": 128,
+            "Court (256)": 256,
+            "Moyen (512)": 512,
+            "Long (1024)": 1024,
+            "Très long (2048)": 2048,
+            "Maximum (4096)": 4096,
+        }
+        current_val = persona.num_predict
+        current_label = next(
+            (label for label, val in num_predict_options.items() if val == current_val),
+            "Défaut global (4096)"
+        )
+        selected_label = st.selectbox(
+            "Longueur max des réponses",
+            list(num_predict_options.keys()),
+            index=list(num_predict_options.keys()).index(current_label),
+            key="editor_num_predict",
+            help="Nombre maximum de tokens générés par réponse. 'Défaut global' utilise la valeur de config.py.",
+        )
+        persona.num_predict = num_predict_options[selected_label]
 
+    # ── Content sections ─────────────────────────────────────────────────
+    col_title, col_toggle = st.columns([3, 1])
+    with col_title:
+        st.markdown("#### Contenu")
+    with col_toggle:
+        edit_mode = st.toggle("✏️ Éditer", key="editor_edit_mode", help="Basculer entre aperçu rendu et édition")
+
+    if edit_mode:
+        _render_content_editor(persona)
+    else:
+        _render_content_preview(persona)
+
+
+def _render_content_editor(persona: Persona):
+    """Render content fields as editable text areas (raw markdown)."""
     persona.identity = st.text_area(
         "Identity (description du personnage)",
         value=persona.identity,
@@ -345,6 +410,24 @@ def _render_general_tab(persona: Persona):
     )
 
 
+def _render_content_preview(persona: Persona):
+    """Render content fields as formatted markdown (read-only preview)."""
+    _preview_section("🪪 Identity", persona.identity)
+    _preview_section("🧠 System Prompt", persona.system_prompt)
+    _preview_section("🎨 Style Guidelines", persona.style_guidelines)
+    _preview_section("📝 Author's Note", persona.authors_note)
+    _preview_section("🎬 Scenario", persona.scenario)
+
+
+def _preview_section(title: str, content: str):
+    """Render a single content section as a styled, rendered markdown preview."""
+    with st.expander(title, expanded=True):
+        if content and content.strip():
+            st.markdown(content)
+        else:
+            st.caption("*(vide)*")
+
+
 # ---------------------------------------------------------------------------
 # Action buttons
 # ---------------------------------------------------------------------------
@@ -366,8 +449,8 @@ def _render_action_buttons(persona: Persona):
         ):
             _save_new_persona(persona)
     else:
-        # Edit mode: Save, Duplicate, Delete
-        col_save, col_dup, col_del = st.columns([2, 1, 1])
+        # Edit mode: Save, Duplicate, Delete, Export
+        col_save, col_dup, col_export, col_del = st.columns([2, 1, 1, 1])
 
         with col_save:
             if st.button(
@@ -385,6 +468,22 @@ def _render_action_buttons(persona: Persona):
                 use_container_width=True,
             ):
                 st.session_state.show_duplicate_dialog = True
+
+        with col_export:
+            try:
+                manager = _get_manager()
+                export_data = manager.export_persona(persona.id)
+                export_json = json.dumps(export_data, ensure_ascii=False, indent=2)
+                st.download_button(
+                    "📤 Exporter",
+                    data=export_json,
+                    file_name=f"{persona.id}.json",
+                    mime="application/json",
+                    key="editor_export",
+                    use_container_width=True,
+                )
+            except Exception as e:
+                st.error(f"Erreur d'export : {e}")
 
         with col_del:
             if st.button(

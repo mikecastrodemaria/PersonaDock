@@ -1,6 +1,6 @@
-# 🚀 QuickStart - PersonaDock
+# 🚀 QuickStart - PersonaDock v1.2.1
 
-Guide de démarrage rapide pour lancer PersonaDock Milestone 1.
+Guide de démarrage rapide.
 
 ---
 
@@ -34,7 +34,7 @@ cd PersonaDock
 
 install.bat          # Windows CMD
 .\install.ps1        # Windows PowerShell
-./install.sh         # Linux/Mac / Git Bash
+bash install.sh      # Linux/Mac
 ```
 
 Le script crée le venv et installe toutes les dépendances automatiquement.
@@ -42,15 +42,14 @@ Le script crée le venv et installe toutes les dépendances automatiquement.
 ### Manuelle
 ```bash
 cd PersonaDock
-python -m venv venv
+python3 -m venv venv
 
-# Windows (CMD)
-venv\Scripts\activate
-# Windows (PowerShell)
-.\venv\Scripts\Activate.ps1
-# Linux/Mac / Git Bash
-source venv/bin/activate
+# Activer le venv
+source venv/bin/activate       # Linux/Mac
+venv\Scripts\activate          # Windows CMD
+.\venv\Scripts\Activate.ps1    # Windows PowerShell
 
+# Installer les dépendances
 pip install -r requirements.txt
 ```
 
@@ -59,18 +58,10 @@ pip install -r requirements.txt
 ## 🎮 Lancer l'Application
 
 ### Via les scripts de démarrage (recommandé)
-
-Les scripts activent automatiquement le venv et vérifient les prérequis :
-
 ```bash
-# Windows CMD
-start.bat
-
-# Windows PowerShell
-.\start.ps1
-
-# Linux/Mac / Git Bash
-./start.sh
+start.bat            # Windows CMD
+.\start.ps1          # Windows PowerShell
+bash start.sh        # Linux/Mac
 ```
 
 ### Manuellement (venv activé)
@@ -78,145 +69,86 @@ start.bat
 streamlit run src/main.py
 ```
 
-L'application s'ouvre automatiquement dans votre navigateur à :
-```
-http://localhost:8501
-```
+L'application s'ouvre automatiquement dans votre navigateur à `http://localhost:8501`
+
+---
+
+## 📱 Utilisation
+
+### 1. Connecter à Ollama
+Dans le **sidebar** : cliquer sur **"Test Connection"** → ✅ Connected
+
+### 2. Sélectionner un modèle
+Cliquer **"🔄 Refresh Models"** → choisir dans le dropdown
+
+### 3. Choisir un persona
+Cliquer **"🔄 Refresh Personas"** → 5 personas inclus :
+- 🎭 **Éléna Morel** — Journaliste d'investigation, 28 ans
+- 🎭 **Victor Beaumont** — Ancien commissaire, 72 ans
+- 🎭 **Zoé Chen** — Étudiante/streameuse, 19 ans
+- 🎭 **Marcus Wade** — Chef cuisinier, 34 ans
+- 🤖 **NEXUS-7** — IA avec conscience émergente
+
+### 4. Créer une conversation
+Cliquer **"➕ New Conversation"** → commencer à chatter !
+
+### 5. Fonctionnalités clés
+
+| Feature | Comment |
+|---------|---------|
+| **Archiver** | Bouton 📦 à côté de chaque conversation |
+| **Rechercher** | Champ 🔍 dans le sidebar |
+| **Arrêter la génération** | Cliquer n'importe où pendant le streaming |
+| **Reset contexte** | Bouton 🔄 dans Active Configuration |
+| **Éditer un persona** | Tab "🎨 Persona Editor" |
+| **Importer un persona** | File uploader JSON/YAML dans l'éditeur |
+| **Exporter un persona** | Bouton 📤 dans l'éditeur |
+| **Ajouter des émotions** | Tab "🖼️ Images" dans l'éditeur |
+| **Batch upload émotions** | Tab "🖼️ Images" → section "📦 Batch Upload" (nommer fichiers avec l'émotion) |
 
 ---
 
 ## 🧪 Tester (Optionnel)
 
 ```bash
-# Installer dépendances dev
 pip install -r requirements-dev.txt
-
-# Lancer tests
 pytest tests/ -v
-
-# Avec coverage
-pytest tests/ --cov=src
 ```
-
----
-
-## 📱 Utilisation - Milestone 1
-
-### 1. Connecter à Ollama
-
-Dans la **sidebar** (panneau gauche) :
-1. Cliquer sur **"Test Ollama Connection"**
-2. Si ✅ "Ollama connected" apparaît, c'est bon !
-3. Si ❌ erreur : vérifier qu'Ollama tourne (`ollama serve`)
-
-### 2. Sélectionner un modèle
-
-1. Cliquer sur **"Refresh Models"**
-2. Choisir un modèle dans le dropdown (ex: llama2:7b)
-3. Voir les infos du modèle (taille, date)
-
-### 3. Chatter !
-
-1. Taper un message dans le champ en bas
-2. Appuyer sur Entrée ou cliquer le bouton
-3. Le modèle répond (⏳ spinner pendant génération)
-
-### 4. Fonctionnalités disponibles
-
-✅ **Milestone 1** (actuel) :
-- Connexion Ollama testée
-- Liste des modèles disponibles
-- Chat basique avec historique
-- Sélection modèle dynamique
-- Gestion erreurs claire
-- Bouton "Clear Chat"
-
-⏳ **À venir** (Milestone 2+) :
-- Personas personnalisés (Markdown)
-- Conversations multiples sauvegardées
-- Lorebook avec injection automatique
-- Streaming token-par-token
-- Humeurs dynamiques (V2)
 
 ---
 
 ## 🐛 Problèmes Courants
 
-### Erreur : "Cannot reach Ollama"
-
-**Solution** :
+### "Virtual environment not found"
 ```bash
-# Vérifier si Ollama tourne
-ollama list
-
-# Si erreur, lancer Ollama
-ollama serve
-
-# Dans un autre terminal, tester
-curl http://localhost:11434/api/tags
+bash install.sh    # Crée le venv + installe tout
 ```
 
-### Erreur : "No models found"
-
-**Solution** :
+### "Cannot reach Ollama"
 ```bash
-# Télécharger un modèle
+ollama serve       # Lancer Ollama dans un terminal
+```
+
+### "No models found"
+```bash
 ollama pull llama2:7b
-
-# Vérifier
-ollama list
 ```
 
-### Erreur : "Module not found"
-
-**Solution** :
+### "Module not found"
 ```bash
-# Vérifier que le venv est activé (le prompt doit afficher "(venv)")
-# Windows CMD
-venv\Scripts\activate
-# Linux/Mac
-source venv/bin/activate
-
-# Réinstaller dépendances
+source venv/bin/activate     # Vérifier que le venv est activé
 pip install -r requirements.txt
-
-# Vérifier installation
-pip list | grep streamlit
-```
-
-### L'app ne s'ouvre pas dans le navigateur
-
-**Solution** :
-```bash
-# Ouvrir manuellement
-http://localhost:8501
-
-# Ou spécifier le port
-streamlit run src/main.py --server.port 8502
 ```
 
 ---
 
-## 📚 Prochaines Étapes
+## 📚 Documentation
 
-Une fois Milestone 1 validé, on passe à **Milestone 2: Personas** :
-- Format Markdown pour personas
-- Parser + validation
-- Injection system prompt
-- Templates (roleplay, assistant, etc.)
-
-Voir [Plan d'Implémentation](docs/IMPLEMENTATION_PLAN.md) pour détails.
+- [CHANGELOG](CHANGELOG.md) — Historique complet des versions
+- [Architecture](ARCHITECTURE_DECISIONS.md) — Choix techniques
+- [Émotions](docs/MOODS_REFERENCE.md) — Liste des 24 émotions + guide artwork
+- [Plan d'implémentation](docs/IMPLEMENTATION_PLAN.md) — Roadmap
 
 ---
 
-## 💬 Besoin d'Aide ?
-
-- Consulter la [Documentation complète](docs/)
-- Lire les [Décisions d'Architecture](ARCHITECTURE_DECISIONS.md)
-- Vérifier le [CHANGELOG](CHANGELOG.md)
-
----
-
-**Milestone 1 Complète !** 🎉
-
-Prochaine étape : Milestone 2 (Personas)
+**PersonaDock v1.2.1** 🎭

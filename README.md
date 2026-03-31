@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.30+-red.svg)](https://streamlit.io)
 [![Ollama](https://img.shields.io/badge/Ollama-Local-green.svg)](https://ollama.ai)
-[![Version](https://img.shields.io/badge/Version-1.1.0-success.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.2.1-success.svg)](CHANGELOG.md)
 
 ## 🎯 Objectif
 
@@ -13,11 +13,13 @@ PersonaDock est une application de chat basée sur Streamlit qui se connecte à 
 
 - 🎭 **Gestion de personas** - Markdown structuré avec YAML frontmatter
 - 📚 **Lorebook intelligent** - Matching keywords avec priorités
-- 💬 **Multi-conversations** - Plusieurs conversations par persona
+- 💬 **Multi-conversations** - Plusieurs conversations par persona avec archivage et recherche
 - 💾 **Persistence totale** - SQLite + settings auto-save
+- 📤 **Import/Export** - Personas en JSON/YAML
 - 🌍 **Système multilingue** - Français, English, Bilingual
 - 📷 **Vision support** - Upload d'images pour modèles compatibles
-- 🌊 **Streaming progressif** - Réponses token par token
+- 🖼️ **Avatars émotionnels** - 24 émotions, auto-resize 512×512, multi-format (JPG/PNG/WebP/GIF)
+- 🌊 **Streaming progressif** - Réponses token par token avec arrêt possible
 - 🔒 **100% offline et privé** - Aucune donnée cloud
 
 ## 🚀 Quick Start
@@ -78,7 +80,9 @@ L'interface s'ouvrira automatiquement dans votre navigateur à `http://localhost
 - Format structuré avec frontmatter YAML + sections Markdown
 - Parsing complet avec `python-frontmatter`
 - Champs: identity, system_prompt, style_guidelines, lorebook, scenario
-- Templates inclus: Sage (assistant), Luna Mystique (roleplay)
+- **5 personas inclus** : Éléna (journaliste), Victor (commissaire retraité), Zoé (étudiante/streameuse), Marcus (chef cuisinier), NEXUS-7 (IA)
+- **3 templates** : blank, assistant, roleplay character
+- **Aperçu rendu** dans l'éditeur (toggle ✏️ Éditer / 👁️ Aperçu)
 
 ### 📚 Lorebook Intelligent
 - **Keyword matching** case-insensitive avec contexte
@@ -91,7 +95,9 @@ L'interface s'ouvrira automatiquement dans votre navigateur à `http://localhost
 - **Multi-conversations** par persona avec SQLite
 - **Auto-save** automatique de tous les messages
 - **Historique complet** rechargé à chaque session
-- **Rename/Delete** conversations facilement
+- **Rename/Delete/Archive** conversations facilement
+- **🔍 Recherche** par titre ou contenu des messages
+- **📦 Archivage** avec toggle pour voir/restaurer les archives
 - **Database stats** (conversations, messages, taille DB)
 
 ### 🌍 Système Multilingue
@@ -114,11 +120,25 @@ L'interface s'ouvrira automatiquement dans votre navigateur à `http://localhost
 - Stocké dans `data/user_settings.json`
 - Plus besoin de reconfigurer à chaque boot
 
+### 📤 Import/Export Personas (NEW)
+- **Export JSON** — Bouton download dans l'éditeur, tous les champs inclus
+- **Import JSON/YAML** — File uploader avec gestion des conflits d'ID
+- **Format versionné** — `_format_version` + `_exported_at` pour compatibilité future
+
 ### 🌊 Streaming Progressif
 - **Token-by-token** display avec cursor effect
-- **Compatible** avec lorebook et vision
-- **Error handling** pour streams interrompus
+- **⏹️ Arrêt possible** — Cliquer n'importe où interrompt la génération
+- **Sauvegarde partielle** — Réponse incomplète conservée en DB
+- **🔄 Reset contexte** — Repartir d'un prompt propre sans perdre l'historique
 - Configurable via `STREAMING_ENABLED`
+
+### 🖼️ Avatars & Émotions (IMPROVED)
+- **Avatar dans le chat** — L'image du persona s'affiche à côté de chaque message assistant
+- **24 émotions** avec images personnalisables par persona
+- **Batch upload** — Import multiple images, détection auto de l'émotion depuis le nom de fichier
+- **Auto-resize 512×512** — Optimisation automatique à l'upload
+- **Multi-format** — JPG (qualité 85%), PNG, WebP, GIF (animé préservé)
+- **Aperçu grille** — Visualisation 4 colonnes des émotions configurées
 
 ### Tests
 
@@ -147,7 +167,7 @@ pytest tests/ --cov=src --cov-report=html
 
 ## 🏗️ Statut du Projet
 
-**Phase** : v1.1.0 - 2026-03-14
+**Phase** : v1.2.1 - 2026-03-27
 
 **Features implémentées** :
 - [x] **Milestone 1** : Foundation - Ollama + chat basique
@@ -158,14 +178,24 @@ pytest tests/ --cov=src --cov-report=html
 - [x] **Settings Persistence** - Auto-save preferences
 - [x] **Language System** - Multilingual avec override
 - [x] **Vision Support** - Upload + analyse d'images
-- [x] **Persona Editor** - CRUD complet dans l'UI (créer, éditer, dupliquer, supprimer)
+- [x] **Persona Editor** - CRUD complet + aperçu markdown
 - [x] **Lorebook Editor** - Ajout/modification/suppression d'entrées lorebook
-- [x] **Emotion Image Manager** - Gestion des 24 images d'émotions faciales
+- [x] **Emotion Image Manager** - 24 émotions, auto-resize 512×512, JPG/PNG/WebP/GIF
+- [x] **Avatar dans le Chat** - Image persona affichée à côté des messages assistant
+- [x] **Batch Upload Émotions** - Import multiple avec détection auto depuis le nom de fichier
+- [x] **Import/Export Personas** - JSON/YAML avec versioning format
+- [x] **Archivage Conversations** - Archive/désarchive avec toggle
+- [x] **Recherche Conversations** - Par titre et contenu
+- [x] **Stop Streaming** - Arrêt de génération avec sauvegarde partielle
+- [x] **Reset Contexte** - Remise à zéro sans perte DB
+- [x] **5 Personas inclus** - Éléna, Victor, Zoé, Marcus, NEXUS-7
 
 **V2 Features** (à venir) :
 - [ ] Humeurs dynamiques (détection auto + changement avatar en temps réel)
 - [ ] Système mémoire avancé (pinned facts, extraction auto, résumés)
-- [ ] Export/Import personas JSON/YAML
+- [ ] Mode OOC (Out of Character)
+- [ ] Curseur Context Budget (nombre de messages en contexte)
+- [ ] Mode Strict RP
 
 ## 🛠️ Stack Technique
 
@@ -181,30 +211,34 @@ pytest tests/ --cov=src --cov-report=html
 ```
 PersonaDock/
 ├── src/
-│   ├── core/              # Ollama client, database, config
-│   ├── persona/           # Persona parsing et management
-│   ├── conversation/      # Context building, persistence
-│   ├── lorebook/          # Keyword matching
-│   ├── ui/                # Streamlit UI components
-│   │   ├── persona_editor.py  # Éditeur principal persona
-│   │   ├── emotion_manager.py # Gestion images émotions
+│   ├── core/                  # Ollama client, database, settings, exceptions
+│   ├── persona/               # Persona parsing, validation, management, import/export
+│   ├── conversation/          # Context building, persistence, search
+│   ├── lorebook/              # Keyword matching
+│   ├── ui/                    # Streamlit UI components
+│   │   ├── persona_editor.py  # Éditeur principal + import/export + aperçu markdown
+│   │   ├── emotion_manager.py # Gestion images émotions (auto-resize 512×512)
 │   │   └── lorebook_editor.py # CRUD lorebook entries
-│   └── main.py            # Point d'entrée
-├── venv/                  # Environnement virtuel Python (gitignored)
+│   ├── config.py              # Configuration centralisée
+│   └── main.py                # Point d'entrée (chat, sidebar, archive, search, stop)
 ├── data/
-│   ├── personas/          # Fichiers .md des personas
-│   ├── avatars/           # Images d'avatars/émotions par persona
-│   └── personadock.db     # SQLite conversations
-├── tests/                 # Tests unitaires (pytest)
-├── docs/                  # Documentation complète
-├── install.bat             # Installer Windows CMD
-├── install.ps1             # Installer Windows PowerShell
-├── install.sh              # Installer Linux/Mac/Git Bash
-├── start.bat               # Launcher Windows CMD
-├── start.ps1               # Launcher Windows PowerShell
-├── start.sh                # Launcher Linux/Mac/Git Bash
-├── ARCHITECTURE_DECISIONS.md
-└── requirements.txt
+│   ├── personas/              # 5 personas inclus + templates
+│   │   ├── elena_morel_001.md
+│   │   ├── victor_beaumont_001.md
+│   │   ├── zoe_chen_001.md
+│   │   ├── marcus_wade_001.md
+│   │   ├── nexus_7_001.md
+│   │   └── templates/         # blank, helpful_assistant, roleplay_character
+│   ├── avatars/               # Images 512×512 par persona (JPG/PNG/WebP/GIF)
+│   ├── exports/               # Exports manuels
+│   └── personadock.db         # SQLite conversations
+├── tests/                     # 80 tests unitaires (pytest)
+├── docs/                      # Documentation technique
+├── install.sh / .bat / .ps1   # Scripts d'installation
+├── start.sh / .bat / .ps1     # Scripts de lancement
+├── CHANGELOG.md               # Historique détaillé des versions
+├── ARCHITECTURE_DECISIONS.md  # Choix techniques
+└── requirements.txt           # Dépendances Python
 ```
 
 ## 🤝 Contribution

@@ -106,5 +106,6 @@ DEFAULT_SETTINGS = {
     'streaming_enabled': True,
     'auto_test_connection': True,  # Auto-test Ollama on startup
     'communication_language': 'auto',  # 'auto', 'en', 'fr', 'bilingual'
+    'avatar_position': 'left',  # 'left', 'right', 'alternating'
     'last_updated': None
 }
