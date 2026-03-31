@@ -63,7 +63,7 @@ MOOD_DISPLAY_NAMES = {
 
 # App
 APP_TITLE = "PersonaDock"
-APP_VERSION = "1.2.1"
+APP_VERSION = "1.3.0"
 PAGE_ICON = "🎭"
 
 # Ensure directories exist

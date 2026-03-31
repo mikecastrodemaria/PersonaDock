@@ -82,15 +82,37 @@ st.markdown("""
 /* Add bottom padding so messages aren't hidden behind input */
 [data-testid="stMainBlockContainer"] {
     padding-bottom: 160px !important;
-    padding-top: 0.5rem !important;
 }
-/* Reduce top gap above tabs */
-[data-testid="stMainBlockContainer"] > div:first-child {
-    padding-top: 0 !important;
+/* Fix Streamlit top toolbar text/icon visibility */
+header[data-testid="stHeader"] {
+    background: rgba(14, 17, 23, 0.97) !important;
 }
-.stTabs {
-    margin-top: 0 !important;
+header[data-testid="stHeader"] * {
+    color: #e0e0e0 !important;
+    fill: #e0e0e0 !important;
 }
+header[data-testid="stHeader"] button {
+    color: #e0e0e0 !important;
+}
+/* Also target the toolbar span inside header */
+.stAppDeployButton, .stToolbarActions {
+    color: #e0e0e0 !important;
+}
+.stToolbarActions svg {
+    fill: #e0e0e0 !important;
+}
+
+/* Fix tab labels visibility */
+[data-testid="stTabs"] button[role="tab"] {
+    color: rgba(255,255,255,0.6) !important;
+}
+[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+    color: #ffffff !important;
+}
+[data-testid="stTabs"] button[role="tab"]:hover {
+    color: #ffffff !important;
+}
+
 /* Disable native Streamlit image zoom (loupe overlay) */
 [data-testid="stImage"] button {
     display: none !important;

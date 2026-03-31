@@ -255,12 +255,14 @@ def _render_general_tab(persona: Persona):
     # ── Metadata fields ──────────────────────────────────────────────────
     st.markdown("#### Identité")
 
+    pid = persona.id  # used in all widget keys to force reset on persona change
+
     col_name, col_type = st.columns([2, 1])
     with col_name:
         persona.name = st.text_input(
             "Nom *",
             value=persona.name,
-            key="editor_name",
+            key=f"editor_name_{pid}",
             max_chars=100,
             placeholder="Nom du persona",
         )
@@ -271,7 +273,7 @@ def _render_general_tab(persona: Persona):
             "Type",
             type_options,
             index=type_idx,
-            key="editor_type",
+            key=f"editor_type_{pid}",
         )
 
     col_lang, col_model = st.columns([1, 1])
@@ -282,27 +284,21 @@ def _render_general_tab(persona: Persona):
             "Langue",
             lang_options,
             index=lang_idx,
-            key="editor_language",
+            key=f"editor_language_{pid}",
         )
     with col_model:
-        # Build model list from available models (Ollama)
         available_models = st.session_state.get("available_models", [])
         model_names = [m["name"] for m in available_models] if available_models else []
-
-        # Options: "Aucun" + all available models
         model_options = ["(aucun)"] + model_names
         current_pref = persona.model_preference or ""
-
-        # Find index of current preference
         model_idx = 0
         if current_pref and current_pref in model_names:
-            model_idx = model_names.index(current_pref) + 1  # +1 for "(aucun)"
-
+            model_idx = model_names.index(current_pref) + 1
         selected_model = st.selectbox(
             "Modèle préféré (optionnel)",
             model_options,
             index=model_idx,
-            key="editor_model_pref",
+            key=f"editor_model_pref_{pid}",
             help="Modèles disponibles depuis Ollama. Rafraîchir dans le sidebar si la liste est vide.",
         )
         persona.model_preference = selected_model if selected_model != "(aucun)" else None
@@ -317,7 +313,7 @@ def _render_general_tab(persona: Persona):
             0.0, 2.0,
             value=persona.temperature,
             step=0.05,
-            key="editor_temperature",
+            key=f"editor_temperature_{pid}",
             help="Plus haut = plus créatif, plus bas = plus focalisé",
         )
     with col_top_p:
@@ -326,7 +322,7 @@ def _render_general_tab(persona: Persona):
             0.0, 1.0,
             value=persona.top_p,
             step=0.05,
-            key="editor_top_p",
+            key=f"editor_top_p_{pid}",
         )
 
     col_num_predict, _ = st.columns(2)
@@ -349,7 +345,7 @@ def _render_general_tab(persona: Persona):
             "Longueur max des réponses",
             list(num_predict_options.keys()),
             index=list(num_predict_options.keys()).index(current_label),
-            key="editor_num_predict",
+            key=f"editor_num_predict_{pid}",
             help="Nombre maximum de tokens générés par réponse. 'Défaut global' utilise la valeur de config.py.",
         )
         persona.num_predict = num_predict_options[selected_label]
@@ -359,7 +355,7 @@ def _render_general_tab(persona: Persona):
     with col_title:
         st.markdown("#### Contenu")
     with col_toggle:
-        edit_mode = st.toggle("✏️ Éditer", key="editor_edit_mode", help="Basculer entre aperçu rendu et édition")
+        edit_mode = st.toggle("✏️ Éditer", key=f"editor_edit_mode_{pid}", help="Basculer entre aperçu rendu et édition")
 
     if edit_mode:
         _render_content_editor(persona)
@@ -369,11 +365,13 @@ def _render_general_tab(persona: Persona):
 
 def _render_content_editor(persona: Persona):
     """Render content fields as editable text areas (raw markdown)."""
+    pid = persona.id
+
     persona.identity = st.text_area(
         "Identity (description du personnage)",
         value=persona.identity,
         height=150,
-        key="editor_identity",
+        key=f"editor_identity_{pid}",
         placeholder="Décrivez le personnage : apparence, personnalité, background...",
     )
 
@@ -381,7 +379,7 @@ def _render_content_editor(persona: Persona):
         "System Prompt *",
         value=persona.system_prompt,
         height=200,
-        key="editor_system_prompt",
+        key=f"editor_system_prompt_{pid}",
         placeholder="Instructions pour le comportement du personnage...",
     )
 
@@ -389,7 +387,7 @@ def _render_content_editor(persona: Persona):
         "Style Guidelines",
         value=persona.style_guidelines,
         height=100,
-        key="editor_style",
+        key=f"editor_style_{pid}",
         placeholder="Ton, longueur des réponses, format (narration, dialogue, etc.)...",
     )
 
@@ -397,7 +395,7 @@ def _render_content_editor(persona: Persona):
         "Author's Note (injecté à chaque tour)",
         value=persona.authors_note,
         height=80,
-        key="editor_authors_note",
+        key=f"editor_authors_note_{pid}",
         placeholder="Instruction courte appliquée à chaque réponse...",
     )
 
@@ -405,7 +403,7 @@ def _render_content_editor(persona: Persona):
         "Scenario (scène d'ouverture)",
         value=persona.scenario,
         height=120,
-        key="editor_scenario",
+        key=f"editor_scenario_{pid}",
         placeholder="Scène initiale ou contexte de départ...",
     )
 

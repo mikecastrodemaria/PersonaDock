@@ -7,6 +7,36 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ---
 
+## [1.3.0] - 2026-03-31
+
+### 🎭 V2 — Mood Detection, Conversation Mode, UI Polish
+
+#### Added
+- **Détection d'émotion automatique** (`src/mood_detector.py`) — 24 humeurs, mots-clés FR+EN, texte en *italiques* pondéré 2x
+- **Avatar par message** — chaque réponse stocke son humeur, l'image change par message et non pour tout le fil
+- **Mode Conversation** — affiche un seul échange à la fois, utilisateur à gauche / persona à droite, navigation ◀▶
+- **Position des avatars** — paramètre global : gauche / droite / quinconce
+- **num_predict par persona** — réglage dans l'éditeur + frontmatter, 7 niveaux de concision
+- **Label d'humeur** sous la photo du persona (mode normal + mode conversation)
+- **Suppression des archives** — bouton 🗑️ dans la liste des conversations archivées
+- **META_PROMPT persona creator** — template `.md` pour générer des personas via IA
+- **2 nouveaux personas** — Lukas Weber (étudiant Munich) et Camille Moreau (Brand Manager Paris)
+- **Animation avatar** — fade + scale au chargement d'une nouvelle image d'humeur
+
+#### Fixed
+- **NameError silencieux** — `_conv_stream_placeholder`, `_mood_placeholder`, `_ai_render` non initialisés avant le branchement `conv_mode` → crash silencieux avalé par `except Exception`, humeur jamais détectée
+- **Clés de widgets statiques dans l'éditeur** — nom/contenu du persona précédent restait affiché lors du changement de persona. Fix : toutes les clés incluent `persona.id`
+- **Zoom natif Streamlit désactivé** sur les images (bouton loupe supprimé)
+- **Toolbar et tabs invisibles** (texte noir sur noir) — CSS corrigé avec les bons sélecteurs
+
+#### Changed
+- Titre de conversation `st.title` → `st.subheader` (plus compact, 2 colonnes avec token count)
+- `repeat_penalty=1.3` et `repeat_last_n=256` ajoutés aux options Ollama (anti-boucle)
+- Frontmatter Éléna Morel mis à jour : `moods: {}` → 24 clés + `mood_detection.enabled: true`
+- `.gitignore` — exclusion de `data/user_settings.json`, `data/avatars/`, `.claude/`, docs internes
+
+---
+
 ## [1.2.1] - 2026-03-27
 
 ### 🖼️ Avatars dans le Chat + Batch Upload Émotions

@@ -10,9 +10,33 @@ created_at: 2026-03-27T10:00:00Z
 version: 1.0
 avatar:
   default: null
-  moods: {}
+  moods:
+    neutre: null
+    calme: null
+    enthousiaste: null
+    curieux: null
+    analytique: null
+    concentre: null
+    determine: null
+    amical: null
+    chaleureux: null
+    taquin: null
+    protecteur: null
+    formel: null
+    distant: null
+    mefiant: null
+    fatigue: null
+    assertif: null
+    conciliant: null
+    irrite: null
+    anxieux: null
+    mysterieux: null
+    en_colere: null
+    triste: null
+    melancolique: null
+    creatif: null
 mood_detection:
-  enabled: false
+  enabled: true
   sensitivity: 0.7
   update_frequency: 50
 ---
