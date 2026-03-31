@@ -32,9 +32,10 @@ PersonaDock is a Streamlit-based chat application that connects to a local Ollam
 
 1. **Python 3.11+**
 2. **Ollama** installed and running ([ollama.ai](https://ollama.ai))
+   > See [OLLAMA_SETUP.md](OLLAMA_SETUP.md) for full setup instructions, network access, and troubleshooting on Windows / macOS / Linux.
 3. At least one model downloaded:
    ```bash
-   ollama pull llama2:7b
+   ollama pull llama3
    ```
 
 ### Installation

@@ -150,6 +150,7 @@ bash install.sh    # Creates venv + installs everything
 ```bash
 ollama serve       # Start Ollama in a terminal
 ```
+For network access, remote Ollama, or advanced configuration → see [OLLAMA_SETUP.md](OLLAMA_SETUP.md)
 
 ### "No models found"
 ```bash
@@ -179,6 +180,7 @@ Logs are saved in `logs/personadock.log` and viewable in the sidebar under **�
 
 ## 📚 Documentation
 
+- [OLLAMA_SETUP.md](OLLAMA_SETUP.md) — Full Ollama setup: install, network access, CORS, troubleshooting
 - [CHANGELOG](CHANGELOG.md) — Full version history
 - [.env.example](.env.example) — All configuration variables
 - [LICENSE](LICENSE) — CC BY-NC 4.0
