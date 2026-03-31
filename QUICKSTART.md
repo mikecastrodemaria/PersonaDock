@@ -1,26 +1,24 @@
-# 🚀 QuickStart - PersonaDock v1.3.1
-
-Guide de démarrage rapide.
+# 🚀 QuickStart — PersonaDock v1.3.1
 
 ---
 
-## 📋 Prérequis
+## 📋 Prerequisites
 
 1. **Python 3.11+**
    ```bash
-   python --version  # Doit afficher 3.11 ou supérieur
+   python --version  # Should show 3.11 or higher
    ```
 
-2. **Ollama installé et lancé**
-   - Télécharger : https://ollama.ai
-   - Lancer le serveur :
+2. **Ollama installed and running**
+   - Download: https://ollama.ai
+   - Start the server:
      ```bash
      ollama serve
      ```
-   - Dans un autre terminal, télécharger un modèle :
+   - In another terminal, download a model:
      ```bash
      ollama pull llama2:7b
-     # ou
+     # or
      ollama pull mistral:7b
      ```
 
@@ -28,7 +26,7 @@ Guide de démarrage rapide.
 
 ## ⚡ Installation
 
-### Automatique (recommandé)
+### Automatic (recommended)
 ```bash
 cd PersonaDock
 
@@ -37,84 +35,102 @@ install.bat          # Windows CMD
 bash install.sh      # Linux/Mac
 ```
 
-Le script crée le venv et installe toutes les dépendances automatiquement.
+The script creates the venv and installs all dependencies automatically.
 
-### Manuelle
+### Manual
 ```bash
 cd PersonaDock
 python3 -m venv venv
 
-# Activer le venv
+# Activate the venv
 source venv/bin/activate       # Linux/Mac
 venv\Scripts\activate          # Windows CMD
 .\venv\Scripts\Activate.ps1    # Windows PowerShell
 
-# Installer les dépendances
+# Install dependencies
 pip install -r requirements.txt
 ```
 
 ---
 
-## 🎮 Lancer l'Application
+## 🎮 Launch the App
 
-### Via les scripts de démarrage (recommandé)
+### Via launch scripts (recommended)
 ```bash
 start.bat            # Windows CMD
 .\start.ps1          # Windows PowerShell
 bash start.sh        # Linux/Mac
 ```
 
-### Manuellement (venv activé)
+### Manually (venv activated)
 ```bash
 streamlit run src/main.py
 ```
 
-L'application s'ouvre automatiquement dans votre navigateur à `http://localhost:8501`
+The app opens automatically at `http://localhost:8501`
 
 ---
 
-## 📱 Utilisation
+## 📱 Usage
 
-### 1. Connecter à Ollama
-Dans le **sidebar** : cliquer sur **"Test Connection"** → ✅ Connected
+### 1. Connect to Ollama
+In the **sidebar**: click **"Test Connection"** → ✅ Connected
 
-### 2. Sélectionner un modèle
-Cliquer **"🔄 Refresh Models"** → choisir dans le dropdown
+### 2. Select a model
+Click **"🔄 Refresh Models"** → choose from the dropdown
 
-### 3. Choisir un persona
-Cliquer **"🔄 Refresh Personas"** → 7 personas inclus :
-- 🎭 **Éléna Morel** — Journaliste d'investigation, 28 ans
-- 🎭 **Victor Beaumont** — Ancien commissaire, 72 ans
-- 🎭 **Zoé Chen** — Étudiante/streameuse, 19 ans
-- 🎭 **Marcus Wade** — Chef cuisinier, 34 ans
-- 🤖 **NEXUS-7** — IA avec conscience émergente
-- 🎭 **Lukas Weber** — Étudiant en économie, Munich, 23 ans
-- 🎭 **Camille Moreau** — Brand Manager, Paris, 29 ans
+### 3. Choose a persona
+Click **"🔄 Refresh Personas"** → 7 personas included:
+- 🎭 **Éléna Morel** — Investigative journalist, 28
+- 🎭 **Victor Beaumont** — Retired detective, 72
+- 🎭 **Zoé Chen** — Student / Twitch streamer, 19
+- 🎭 **Marcus Wade** — American chef in Paris, 34
+- 🤖 **NEXUS-7** — 7th-gen AI with emergent consciousness
+- 🎭 **Lukas Weber** — Economics student, Munich, 23
+- 🎭 **Camille Moreau** — Brand Manager, Paris, 29
 
-### 4. Créer une conversation
-Cliquer **"➕ New Conversation"** → commencer à chatter !
+### 4. Create a conversation
+Click **"➕ New Conversation"** → start chatting!
 
-### 5. Fonctionnalités clés
+### 5. Key features
 
-| Feature | Comment |
-|---------|---------|
-| **Archiver** | Bouton 📦 à côté de chaque conversation |
-| **Rechercher** | Champ 🔍 dans le sidebar |
-| **Arrêter la génération** | Cliquer n'importe où pendant le streaming |
-| **Reset contexte** | Bouton 🔄 dans Active Configuration |
-| **Éditer un persona** | Tab "🎨 Persona Editor" |
-| **Importer un persona** | File uploader JSON/YAML dans l'éditeur |
-| **Exporter un persona** | Bouton 📤 dans l'éditeur |
-| **Ajouter des émotions** | Tab "🖼️ Images" dans l'éditeur |
-| **Batch upload émotions** | Tab "🖼️ Images" → section "📦 Batch Upload" (nommer fichiers avec l'émotion) |
-| **Mode Conversation** | ⚙️ Settings → toggle "💬 Mode Conversation" |
-| **Position avatars** | ⚙️ Settings → Position des avatars (gauche/droite/quinconce) |
-| **Voir les logs** | Sidebar → 🐛 Debug → "📋 Voir les logs" |
-| **Supprimer une archive** | Cocher "📦 Voir les archives" → bouton 🗑️ |
+| Feature | How |
+|---|---|
+| **Archive a conversation** | 📦 button next to each conversation |
+| **Delete an archive** | Check "📦 View archives" → 🗑️ button |
+| **Search conversations** | 🔍 field in the sidebar |
+| **Stop generation** | Click anywhere during streaming |
+| **Reset context** | 🔄 button in Active Configuration |
+| **Edit a persona** | "🎨 Persona Editor" tab |
+| **Import a persona** | JSON/YAML file uploader in the editor |
+| **Export a persona** | 📤 button in the editor |
+| **Add emotion images** | "🖼️ Images" tab in the editor |
+| **Batch upload emotions** | "🖼️ Images" → "📦 Batch Upload" (name files with the mood) |
+| **Conversation Mode** | ⚙️ Settings → toggle "💬 Mode Conversation" |
+| **Avatar position** | ⚙️ Settings → Avatar position (left/right/alternating) |
+| **View logs** | Sidebar → 🐛 Debug → "📋 View logs" |
 
 ---
 
-## 🧪 Tester (Optionnel)
+## ⚙️ Configuration (optional)
+
+Copy `.env.example` to `.env` to override defaults:
+
+```bash
+cp .env.example .env
+```
+
+Available settings:
+```env
+OLLAMA_ENDPOINT=http://127.0.0.1:11434   # Change if Ollama is on another machine
+OLLAMA_TIMEOUT=30                         # Request timeout in seconds
+DATABASE_PATH=data/personadock.db         # Custom DB path
+LOG_LEVEL=INFO                            # DEBUG | INFO | WARNING | ERROR
+```
+
+---
+
+## 🧪 Run Tests (optional)
 
 ```bash
 pip install -r requirements-dev.txt
@@ -123,16 +139,16 @@ pytest tests/ -v
 
 ---
 
-## 🐛 Problèmes Courants
+## 🐛 Common Issues
 
 ### "Virtual environment not found"
 ```bash
-bash install.sh    # Crée le venv + installe tout
+bash install.sh    # Creates venv + installs everything
 ```
 
 ### "Cannot reach Ollama"
 ```bash
-ollama serve       # Lancer Ollama dans un terminal
+ollama serve       # Start Ollama in a terminal
 ```
 
 ### "No models found"
@@ -142,31 +158,30 @@ ollama pull llama2:7b
 
 ### "Module not found"
 ```bash
-source venv/bin/activate     # Vérifier que le venv est activé
+source venv/bin/activate     # Make sure the venv is activated
 pip install -r requirements.txt
 ```
 
-### Changer l'URL Ollama (accès réseau local)
+### Enable remote Ollama (local network)
 ```bash
-cp .env.example .env
-# Éditer .env :
-# OLLAMA_ENDPOINT=http://192.168.1.x:11434
+# In .env:
+OLLAMA_ENDPOINT=http://192.168.1.x:11434
 ```
 
-### Activer les logs détaillés (debug)
+### Enable detailed debug logs
 ```bash
-cp .env.example .env
-# Éditer .env :
-# LOG_LEVEL=DEBUG
+# In .env:
+LOG_LEVEL=DEBUG
 ```
-Les logs sont dans `logs/personadock.log`, accessibles aussi via **🐛 Debug** dans la sidebar.
+Logs are saved in `logs/personadock.log` and viewable in the sidebar under **🐛 Debug**.
 
 ---
 
 ## 📚 Documentation
 
-- [CHANGELOG](CHANGELOG.md) — Historique complet des versions
-- [.env.example](.env.example) — Toutes les variables de configuration
+- [CHANGELOG](CHANGELOG.md) — Full version history
+- [.env.example](.env.example) — All configuration variables
+- [LICENSE](LICENSE) — CC BY-NC 4.0
 
 ---
 
