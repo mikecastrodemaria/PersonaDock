@@ -1,4 +1,4 @@
-# 🚀 QuickStart - PersonaDock v1.2.1
+# 🚀 QuickStart - PersonaDock v1.3.1
 
 Guide de démarrage rapide.
 
@@ -82,12 +82,14 @@ Dans le **sidebar** : cliquer sur **"Test Connection"** → ✅ Connected
 Cliquer **"🔄 Refresh Models"** → choisir dans le dropdown
 
 ### 3. Choisir un persona
-Cliquer **"🔄 Refresh Personas"** → 5 personas inclus :
+Cliquer **"🔄 Refresh Personas"** → 7 personas inclus :
 - 🎭 **Éléna Morel** — Journaliste d'investigation, 28 ans
 - 🎭 **Victor Beaumont** — Ancien commissaire, 72 ans
 - 🎭 **Zoé Chen** — Étudiante/streameuse, 19 ans
 - 🎭 **Marcus Wade** — Chef cuisinier, 34 ans
 - 🤖 **NEXUS-7** — IA avec conscience émergente
+- 🎭 **Lukas Weber** — Étudiant en économie, Munich, 23 ans
+- 🎭 **Camille Moreau** — Brand Manager, Paris, 29 ans
 
 ### 4. Créer une conversation
 Cliquer **"➕ New Conversation"** → commencer à chatter !
@@ -105,6 +107,10 @@ Cliquer **"➕ New Conversation"** → commencer à chatter !
 | **Exporter un persona** | Bouton 📤 dans l'éditeur |
 | **Ajouter des émotions** | Tab "🖼️ Images" dans l'éditeur |
 | **Batch upload émotions** | Tab "🖼️ Images" → section "📦 Batch Upload" (nommer fichiers avec l'émotion) |
+| **Mode Conversation** | ⚙️ Settings → toggle "💬 Mode Conversation" |
+| **Position avatars** | ⚙️ Settings → Position des avatars (gauche/droite/quinconce) |
+| **Voir les logs** | Sidebar → 🐛 Debug → "📋 Voir les logs" |
+| **Supprimer une archive** | Cocher "📦 Voir les archives" → bouton 🗑️ |
 
 ---
 
@@ -140,15 +146,28 @@ source venv/bin/activate     # Vérifier que le venv est activé
 pip install -r requirements.txt
 ```
 
+### Changer l'URL Ollama (accès réseau local)
+```bash
+cp .env.example .env
+# Éditer .env :
+# OLLAMA_ENDPOINT=http://192.168.1.x:11434
+```
+
+### Activer les logs détaillés (debug)
+```bash
+cp .env.example .env
+# Éditer .env :
+# LOG_LEVEL=DEBUG
+```
+Les logs sont dans `logs/personadock.log`, accessibles aussi via **🐛 Debug** dans la sidebar.
+
 ---
 
 ## 📚 Documentation
 
 - [CHANGELOG](CHANGELOG.md) — Historique complet des versions
-- [Architecture](ARCHITECTURE_DECISIONS.md) — Choix techniques
-- [Émotions](docs/MOODS_REFERENCE.md) — Liste des 24 émotions + guide artwork
-- [Plan d'implémentation](docs/IMPLEMENTATION_PLAN.md) — Roadmap
+- [.env.example](.env.example) — Toutes les variables de configuration
 
 ---
 
-**PersonaDock v1.2.1** 🎭
+**PersonaDock v1.3.1** 🎭

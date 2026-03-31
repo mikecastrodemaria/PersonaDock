@@ -5,7 +5,8 @@
 [![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.30+-red.svg)](https://streamlit.io)
 [![Ollama](https://img.shields.io/badge/Ollama-Local-green.svg)](https://ollama.ai)
-[![Version](https://img.shields.io/badge/Version-1.2.1-success.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.3.1-success.svg)](CHANGELOG.md)
+[![License](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey.svg)](LICENSE)
 
 ## 🎯 Objectif
 
@@ -18,8 +19,11 @@ PersonaDock est une application de chat basée sur Streamlit qui se connecte à 
 - 📤 **Import/Export** - Personas en JSON/YAML
 - 🌍 **Système multilingue** - Français, English, Bilingual
 - 📷 **Vision support** - Upload d'images pour modèles compatibles
-- 🖼️ **Avatars émotionnels** - 24 émotions, auto-resize 512×512, multi-format (JPG/PNG/WebP/GIF)
+- 🖼️ **Avatars émotionnels** - 24 émotions détectées automatiquement, avatar change par message
+- 💬 **Mode Conversation** - Vue face-à-face avec navigation échange par échange
 - 🌊 **Streaming progressif** - Réponses token par token avec arrêt possible
+- 🐛 **Logging** - Rotation journalière, panel debug dans l'UI
+- ⚙️ **Config `.env`** - Surcharge OLLAMA_ENDPOINT, LOG_LEVEL sans toucher au code
 - 🔒 **100% offline et privé** - Aucune donnée cloud
 
 ## 🚀 Quick Start
@@ -132,13 +136,31 @@ L'interface s'ouvrira automatiquement dans votre navigateur à `http://localhost
 - **🔄 Reset contexte** — Repartir d'un prompt propre sans perdre l'historique
 - Configurable via `STREAMING_ENABLED`
 
-### 🖼️ Avatars & Émotions (IMPROVED)
+### 🎭 Détection d'Humeur Automatique (V2)
+- **Analyse des réponses** — 24 humeurs détectées depuis les mots-clés FR+EN
+- **Texte en *italiques* pondéré 2×** — les actions du persona sont le signal le plus fiable
+- **Avatar par message** — chaque réponse stocke son humeur, l'image change indépendamment
+- **Label d'humeur** affiché sous la photo du persona
+- **Position configurable** — avatars à gauche, droite, ou en quinconce
+
+### 💬 Mode Conversation
+- **Vue face-à-face** — un seul échange visible à la fois
+- **Navigation ◀▶** — parcourir l'historique échange par échange
+- **Layout** — utilisateur à gauche, persona à droite, dialogues centrés
+
+### 🖼️ Avatars & Émotions
 - **Avatar dans le chat** — L'image du persona s'affiche à côté de chaque message assistant
 - **24 émotions** avec images personnalisables par persona
 - **Batch upload** — Import multiple images, détection auto de l'émotion depuis le nom de fichier
 - **Auto-resize 512×512** — Optimisation automatique à l'upload
 - **Multi-format** — JPG (qualité 85%), PNG, WebP, GIF (animé préservé)
-- **Aperçu grille** — Visualisation 4 colonnes des émotions configurées
+- **Animation** — fade + scale au changement d'humeur
+
+### ⚙️ Configuration & Logging
+- **Fichier `.env`** — surcharger `OLLAMA_ENDPOINT`, `OLLAMA_TIMEOUT`, `DATABASE_PATH`, `LOG_LEVEL`
+- **Logs rotatifs** — fichier journalier dans `logs/`, 7 jours de rétention
+- **Panel Debug** — voir les derniers logs, stats contexte/humeur/lore, vider les logs
+- **Mode DEBUG** — `LOG_LEVEL=DEBUG` dans `.env` pour voir tous les détails
 
 ### Tests
 
@@ -167,7 +189,7 @@ pytest tests/ --cov=src --cov-report=html
 
 ## 🏗️ Statut du Projet
 
-**Phase** : v1.2.1 - 2026-03-27
+**Phase** : v1.3.1 - 2026-03-31
 
 **Features implémentées** :
 - [x] **Milestone 1** : Foundation - Ollama + chat basique
@@ -178,24 +200,29 @@ pytest tests/ --cov=src --cov-report=html
 - [x] **Settings Persistence** - Auto-save preferences
 - [x] **Language System** - Multilingual avec override
 - [x] **Vision Support** - Upload + analyse d'images
-- [x] **Persona Editor** - CRUD complet + aperçu markdown
+- [x] **Persona Editor** - CRUD complet + aperçu markdown, clés widgets par persona (fix reload)
 - [x] **Lorebook Editor** - Ajout/modification/suppression d'entrées lorebook
 - [x] **Emotion Image Manager** - 24 émotions, auto-resize 512×512, JPG/PNG/WebP/GIF
-- [x] **Avatar dans le Chat** - Image persona affichée à côté des messages assistant
 - [x] **Batch Upload Émotions** - Import multiple avec détection auto depuis le nom de fichier
 - [x] **Import/Export Personas** - JSON/YAML avec versioning format
-- [x] **Archivage Conversations** - Archive/désarchive avec toggle
+- [x] **Archivage Conversations** - Archive/désarchive/suppression avec toggle
 - [x] **Recherche Conversations** - Par titre et contenu
 - [x] **Stop Streaming** - Arrêt de génération avec sauvegarde partielle
 - [x] **Reset Contexte** - Remise à zéro sans perte DB
-- [x] **5 Personas inclus** - Éléna, Victor, Zoé, Marcus, NEXUS-7
+- [x] **7 Personas inclus** - Éléna, Victor, Zoé, Marcus, NEXUS-7, Lukas, Camille
+- [x] **Détection humeur automatique** - 24 moods, FR+EN, avatar par message
+- [x] **Mode Conversation** - Vue face-à-face, navigation échange par échange
+- [x] **Position avatars** - Gauche / droite / quinconce
+- [x] **Logging rotatif** - Fichier journalier + panel debug dans l'UI
+- [x] **Config .env** - Surcharge OLLAMA_ENDPOINT, LOG_LEVEL sans modifier le code
 
-**V2 Features** (à venir) :
-- [ ] Humeurs dynamiques (détection auto + changement avatar en temps réel)
-- [ ] Système mémoire avancé (pinned facts, extraction auto, résumés)
-- [ ] Mode OOC (Out of Character)
-- [ ] Curseur Context Budget (nombre de messages en contexte)
-- [ ] Mode Strict RP
+**À venir** :
+- [ ] Indexes SQL (performance sur grande DB)
+- [ ] Pagination historique
+- [ ] Résumé automatique de contexte
+- [ ] Statistiques d'usage
+- [ ] Import Backyard / CharacterHub
+- [ ] Raccourcis clavier
 
 ## 🛠️ Stack Technique
 
@@ -205,6 +232,8 @@ pytest tests/ --cov=src --cov-report=html
 - **Database** : SQLite3
 - **Personas** : Markdown structuré (frontmatter YAML)
 - **Export/Import** : YAML/JSON
+- **Logging** : Python `logging` + `TimedRotatingFileHandler`
+- **Config** : `.env` natif (sans dépendance externe)
 
 ## 📁 Structure du Projet
 
@@ -219,8 +248,14 @@ PersonaDock/
 │   │   ├── persona_editor.py  # Éditeur principal + import/export + aperçu markdown
 │   │   ├── emotion_manager.py # Gestion images émotions (auto-resize 512×512)
 │   │   └── lorebook_editor.py # CRUD lorebook entries
-│   ├── config.py              # Configuration centralisée
-│   └── main.py                # Point d'entrée (chat, sidebar, archive, search, stop)
+│   ├── core/
+│   │   ├── ollama_client.py   # Client HTTP Ollama
+│   │   ├── database.py        # SQLite
+│   │   ├── settings.py        # Persistence préférences
+│   │   ├── logger.py          # Logging centralisé (rotation journalière)
+│   │   └── exceptions.py      # Exceptions custom
+│   ├── config.py              # Configuration centralisée + lecture .env
+│   └── main.py                # Point d'entrée Streamlit
 ├── data/
 │   ├── personas/              # 5 personas inclus + templates
 │   │   ├── elena_morel_001.md
@@ -232,12 +267,12 @@ PersonaDock/
 │   ├── avatars/               # Images 512×512 par persona (JPG/PNG/WebP/GIF)
 │   ├── exports/               # Exports manuels
 │   └── personadock.db         # SQLite conversations
-├── tests/                     # 80 tests unitaires (pytest)
-├── docs/                      # Documentation technique
+├── logs/                      # Logs rotatifs (personadock.log, 7 jours)
+├── tests/                     # Tests unitaires (pytest)
+├── .env.example               # Template configuration (copier → .env)
 ├── install.sh / .bat / .ps1   # Scripts d'installation
 ├── start.sh / .bat / .ps1     # Scripts de lancement
 ├── CHANGELOG.md               # Historique détaillé des versions
-├── ARCHITECTURE_DECISIONS.md  # Choix techniques
 └── requirements.txt           # Dépendances Python
 ```
 
@@ -247,7 +282,10 @@ Projet en développement initial. Les contributions seront les bienvenues une fo
 
 ## 📄 Licence
 
-À définir
+[Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)](LICENSE)
+
+✅ Libre d'utiliser, modifier et partager
+❌ Interdit à des fins commerciales (vente, SaaS, produit payant)
 
 ## 🙏 Inspirations
 
