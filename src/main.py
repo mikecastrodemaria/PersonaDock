@@ -28,8 +28,15 @@ from config import (
     REPETITION_WINDOW,
     REPETITION_THRESHOLD,
     MOOD_DETECTION_ENABLED,
+    LOGS_DIR,
+    LOG_LEVEL,
     ensure_data_dirs
 )
+from core.logger import setup_logging, get_logger
+
+# Init logging once (safe on Streamlit reruns)
+setup_logging(LOGS_DIR, LOG_LEVEL)
+_log = get_logger(__name__)
 from mood_detector import detect_mood
 from core.ollama_client import OllamaClient
 from core.database import Database
@@ -362,7 +369,7 @@ def render_sidebar():
                 st.session_state.selected_persona = new_persona
                 st.session_state.current_mood = None
                 load_conversations_for_persona(new_persona.id)
-
+                _log.info(f"Persona selected: {new_persona.id}")
                 save_settings()  # Save selected persona
 
             # Show persona info
@@ -493,8 +500,10 @@ def render_sidebar():
 
                 if connected:
                     st.success("✅ Connected")
+                    _log.info("Ollama connection successful")
                 else:
                     st.error("❌ Not connected")
+                    _log.warning("Ollama connection failed")
 
         # Connection status
         if st.session_state.ollama_connected:
@@ -678,6 +687,44 @@ def render_sidebar():
                         st.divider()
                 else:
                     st.caption("ℹ️ No lorebook entries matched")
+
+        # === DEBUG PANEL ===
+        with st.expander("🐛 Debug", expanded=False):
+            st.caption(f"**Log level:** {LOG_LEVEL}")
+            log_file = LOGS_DIR / "personadock.log"
+            if log_file.exists():
+                st.caption(f"**Log file:** `{log_file}`")
+                col_log1, col_log2 = st.columns(2)
+                with col_log1:
+                    if st.button("📋 Voir les logs", key="debug_view_logs", use_container_width=True):
+                        try:
+                            lines = log_file.read_text(encoding="utf-8").splitlines()
+                            st.session_state["_debug_logs"] = "\n".join(lines[-50:])
+                        except Exception:
+                            st.session_state["_debug_logs"] = "Impossible de lire le fichier log."
+                with col_log2:
+                    if st.button("🗑️ Vider les logs", key="debug_clear_logs", use_container_width=True):
+                        try:
+                            log_file.write_text("", encoding="utf-8")
+                            st.session_state.pop("_debug_logs", None)
+                            st.success("Logs vidés.")
+                        except Exception as e:
+                            st.error(str(e))
+                if st.session_state.get("_debug_logs"):
+                    st.code(st.session_state["_debug_logs"], language=None)
+            else:
+                st.caption("Aucun fichier log pour l'instant.")
+
+            # Current prompt debug
+            if st.session_state.get("injected_lore_debug") is not None:
+                st.divider()
+                st.caption(f"**Lore injecté :** {len(st.session_state.injected_lore_debug)} entrée(s)")
+            if st.session_state.get("current_mood"):
+                st.caption(f"**Humeur courante :** {st.session_state.current_mood}")
+            if st.session_state.get("messages"):
+                from conversation.context_builder import ContextBuilder
+                tc = ContextBuilder.estimate_token_count(st.session_state.messages)
+                st.caption(f"**Tokens contexte :** ~{tc}")
 
         # === ACTIVE CONVERSATION CONFIG ===
         if st.session_state.current_conversation:
@@ -965,6 +1012,7 @@ def render_chat():
         st.session_state.messages.append(user_msg)
         st.session_state.conv_mode_index = 0  # Jump to latest on new message
         pending_prompt = prompt  # Mark that we need to generate a response
+        _log.info(f"User message sent (conv={conv.id}, len={len(prompt)})")
 
     avatar_position = st.session_state.settings_manager.get('avatar_position', 'left')
 
@@ -1283,8 +1331,10 @@ def render_chat():
             if detected_mood:
                 msg["mood"] = detected_mood
             st.session_state.messages.append(msg)
+            _log.info(f"Assistant response saved (mood={detected_mood}, len={len(response)})")
 
         except OllamaConnectionError as e:
+            _log.error(f"Ollama connection error: {e}")
             st.error(f"❌ **Connection Error**\n\n{e}")
         except OllamaAPIError as e:
             st.error(f"❌ **API Error**\n\n{e}")

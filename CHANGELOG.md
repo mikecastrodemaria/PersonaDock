@@ -7,6 +7,22 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ---
 
+## [1.3.1] - 2026-03-31
+
+### 🔧 Logging + Config externalisée
+
+#### Added
+- **`src/core/logger.py`** — Logger centralisé avec rotation journalière (7 jours), sortie fichier + console
+- **Panel Debug** dans le sidebar — voir les 50 dernières lignes de log, vider les logs, stats contexte/mood/lore
+- **`.env` support** dans `config.py` — `OLLAMA_ENDPOINT`, `OLLAMA_TIMEOUT`, `DATABASE_PATH`, `LOG_LEVEL` surchargeables sans toucher au code
+- **Logs clés** : sélection persona, connexion Ollama, envoi message, réponse sauvegardée, erreurs
+
+#### Changed
+- `.env.example` simplifié — seules les clés réellement lues par `config.py` sont listées
+- `src/core/ollama_client.py` — logs DEBUG sur chaque requête, WARNING sur timeout/connexion échouée
+
+---
+
 ## [1.3.0] - 2026-03-31
 
 ### 🎭 V2 — Mood Detection, Conversation Mode, UI Polish

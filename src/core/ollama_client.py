@@ -6,6 +6,9 @@ import requests
 from pathlib import Path
 from typing import Dict, List, Optional, Generator, Union
 from .exceptions import OllamaConnectionError, OllamaAPIError
+from .logger import get_logger
+
+_log = get_logger(__name__)
 
 
 class OllamaClient:
@@ -34,8 +37,11 @@ class OllamaClient:
                 f"{self.base_url}/api/tags",
                 timeout=5
             )
-            return response.status_code == 200
-        except requests.exceptions.RequestException:
+            ok = response.status_code == 200
+            _log.debug(f"Ollama connection test: {'OK' if ok else 'FAILED'}")
+            return ok
+        except requests.exceptions.RequestException as e:
+            _log.warning(f"Ollama unreachable: {e}")
             return False
 
     def list_models(self) -> List[Dict]:
@@ -159,6 +165,8 @@ class OllamaClient:
                     msg["images"] = images
                     break
 
+        _log.debug(f"Chat request → model={model}, stream={stream}, messages={len(messages)}")
+
         try:
             response = requests.post(
                 f"{self.base_url}/api/chat",
@@ -175,11 +183,13 @@ class OllamaClient:
                 return result["message"]["content"]
 
         except requests.exceptions.ConnectionError as e:
+            _log.error(f"Ollama connection error: {e}")
             raise OllamaConnectionError(
                 f"Cannot reach Ollama at {self.base_url}. "
                 f"Is Ollama running? Try: ollama serve"
             ) from e
         except requests.exceptions.Timeout as e:
+            _log.error(f"Ollama timeout after {self.timeout}s")
             raise OllamaConnectionError(
                 f"Ollama request timeout after {self.timeout}s"
             ) from e

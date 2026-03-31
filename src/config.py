@@ -1,21 +1,51 @@
-"""Configuration centralisée pour PersonaDock"""
+"""Configuration centralisée pour PersonaDock
 
+Values can be overridden via a .env file at the project root.
+Copy .env.example → .env and adjust as needed.
+"""
+
+import os
 from pathlib import Path
+
+# Load .env if present (no hard dependency on python-dotenv)
+def _load_env():
+    env_file = Path(__file__).parent.parent / ".env"
+    if not env_file.exists():
+        return
+    try:
+        with open(env_file, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, _, value = line.partition("=")
+                os.environ.setdefault(key.strip(), value.strip())
+    except OSError:
+        pass
+
+_load_env()
+
+def _env(key: str, default: str) -> str:
+    return os.environ.get(key, default)
 
 # Paths
 PROJECT_ROOT = Path(__file__).parent.parent
-DATA_DIR = PROJECT_ROOT / "data"
+DATA_DIR = PROJECT_ROOT / _env("DATABASE_PATH", "data").rsplit("/", 1)[0] if "/" in _env("DATABASE_PATH", "data/personadock.db") else PROJECT_ROOT / "data"
+DATA_DIR = PROJECT_ROOT / "data"  # Always relative to project root
 PERSONAS_DIR = DATA_DIR / "personas"
 TEMPLATES_DIR = PERSONAS_DIR / "templates"
 EXPORTS_DIR = DATA_DIR / "exports"
 AVATARS_DIR = DATA_DIR / "avatars"
-DB_PATH = DATA_DIR / "personadock.db"
+DB_PATH = PROJECT_ROOT / _env("DATABASE_PATH", "data/personadock.db")
 SETTINGS_PATH = DATA_DIR / "user_settings.json"
 LOGS_DIR = PROJECT_ROOT / "logs"
 
+# Logging
+LOG_LEVEL = _env("LOG_LEVEL", "INFO")
+
 # Ollama
-OLLAMA_BASE_URL = "http://127.0.0.1:11434"
-OLLAMA_TIMEOUT = 30  # seconds
+OLLAMA_BASE_URL = _env("OLLAMA_ENDPOINT", "http://127.0.0.1:11434")
+OLLAMA_TIMEOUT = int(_env("OLLAMA_TIMEOUT", "30"))  # seconds
 
 # Chat
 MAX_HISTORY_MESSAGES = 20
@@ -63,7 +93,7 @@ MOOD_DISPLAY_NAMES = {
 
 # App
 APP_TITLE = "PersonaDock"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 PAGE_ICON = "🎭"
 
 # Ensure directories exist
