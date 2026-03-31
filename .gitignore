@@ -48,6 +48,14 @@ logs/*.log
 data/user_settings.json
 data/avatars/
 
+# Internal planning / session docs
+ANALYSE_ET_AMELIORATIONS.md
+ARCHITECTURE_DECISIONS.md
+CAHIER_DES_CHARGES.md
+MILESTONE_*.md
+SESSION_*.md
+docs/
+
 # Configuration
 .env
 config.local.yaml
