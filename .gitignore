@@ -40,8 +40,11 @@ ENV/
 
 # PersonaDock specific
 data/personadock.db
-data/personas/*.md
-!data/personas/templates/
+data/personas/templates/*.md
+!data/personas/templates/blank.md
+!data/personas/templates/helpful_assistant.md
+!data/personas/templates/roleplay_character.md
+!data/personas/templates/META_PROMPT_persona_creator.md
 data/exports/*
 !data/exports/.gitkeep
 logs/*.log
