@@ -350,6 +350,81 @@ def _render_general_tab(persona: Persona):
         )
         persona.num_predict = num_predict_options[selected_label]
 
+    # ── Voice (TTS) configuration ────────────────────────────────────────
+    st.markdown("#### 🔊 Voix (TTS)")
+    if not isinstance(persona.voice, dict):
+        persona.voice = {"enabled": True, "voice": "default", "skip_actions": True}
+
+    ollama_client = st.session_state.get("ollama_client")
+    available_models = st.session_state.get("available_models", [])
+    speech_models = (
+        ollama_client.find_speech_models(available_models)
+        if ollama_client and available_models
+        else []
+    )
+    settings_mgr = st.session_state.get("settings_manager")
+    saved_tts_model = settings_mgr.get("tts_model") if settings_mgr else None
+    active_tts_model = (
+        saved_tts_model
+        if saved_tts_model in speech_models
+        else (speech_models[0] if speech_models else None)
+    )
+
+    available_voices = (
+        ollama_client.get_model_voices(active_tts_model)
+        if ollama_client and active_tts_model
+        else []
+    )
+    current_voice = persona.voice.get("voice") or "default"
+    voice_options = list(dict.fromkeys(["default"] + available_voices + [current_voice]))
+
+    col_voice, col_skip, col_test = st.columns([2, 1.5, 1])
+    with col_voice:
+        persona.voice["voice"] = st.selectbox(
+            "Voix du personnage",
+            voice_options,
+            index=voice_options.index(current_voice),
+            key=f"editor_voice_{pid}",
+            help="Voix Ollama utilisée quand la synthèse vocale est en mode Auto.",
+        )
+    with col_skip:
+        persona.voice["skip_actions"] = st.toggle(
+            "Ignorer `*actions*`",
+            value=bool(persona.voice.get("skip_actions", True)),
+            key=f"editor_voice_skip_actions_{pid}",
+            help="Ne pas lire à voix haute les didascalies entre astérisques.",
+        )
+    with col_test:
+        st.markdown("<div style='height: 1.65rem;'></div>", unsafe_allow_html=True)
+        test_clicked = st.button(
+            "▶️ Tester",
+            key=f"editor_voice_test_{pid}",
+            disabled=not bool(active_tts_model),
+            use_container_width=True,
+            help=(
+                f"Écouter un extrait via {active_tts_model}"
+                if active_tts_model
+                else "Aucun modèle vocal Ollama (ex. lfm3-omni) détecté."
+            ),
+        )
+
+    if test_clicked and active_tts_model and ollama_client:
+        sample_line = (
+            f"Bonjour, je suis {persona.name}. Ravi de discuter avec toi."
+            if persona.language in ("fr", "auto", "bilingual")
+            else f"Hello, I am {persona.name}. Great to talk with you."
+        )
+        with st.spinner(f"🔊 Génération d'un aperçu ({persona.voice['voice']})..."):
+            try:
+                preview_wav = ollama_client.text_to_speech(
+                    model=active_tts_model,
+                    text=sample_line,
+                    voice=persona.voice["voice"],
+                )
+                st.audio(preview_wav, format="audio/wav", autoplay=True)
+            except Exception as e:
+                st.error(f"Erreur test vocal : {e}")
+
     # ── Content sections ─────────────────────────────────────────────────
     col_title, col_toggle = st.columns([3, 1])
     with col_title:

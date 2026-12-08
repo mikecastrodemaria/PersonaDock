@@ -162,6 +162,18 @@ def validate_persona_frontmatter(metadata: Dict[str, Any], file_path: Path = Non
                     f"mood_detection.update_frequency must be >= 1{file_info}"
                 )
 
+    # Validate voice config (if present)
+    if 'voice' in metadata and metadata['voice'] is not None:
+        voice = metadata['voice']
+        if not isinstance(voice, dict):
+            raise PersonaValidationError(
+                f"voice must be a dict{file_info}"
+            )
+        if 'voice' in voice and voice['voice'] is not None and not isinstance(voice['voice'], str):
+            raise PersonaValidationError(
+                f"voice.voice must be a string{file_info}"
+            )
+
     return metadata
 
 

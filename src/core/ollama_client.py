@@ -2,6 +2,8 @@
 
 import json
 import base64
+import re
+import struct
 import requests
 from pathlib import Path
 from typing import Dict, List, Optional, Generator, Union
@@ -50,6 +52,7 @@ class OllamaClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self._capabilities_cache: Dict[str, List[str]] = {}
+        self._voices_cache: Dict[str, List[str]] = {}
 
     def test_connection(self) -> bool:
         """
@@ -124,8 +127,9 @@ class OllamaClient:
             return None
 
     def clear_capabilities_cache(self) -> None:
-        """Clear cached model capabilities."""
+        """Clear cached model capabilities and voices."""
         self._capabilities_cache.clear()
+        self._voices_cache.clear()
 
     def get_model_capabilities(
         self,
@@ -396,3 +400,191 @@ class OllamaClient:
             return None
         except (OllamaConnectionError, OllamaAPIError):
             return None
+
+    # ------------------------------------------------------------------
+    # Audio / Voice Synthesis (TTS) & Speech-to-Text (STT)
+    # ------------------------------------------------------------------
+
+    def get_model_voices(self, model_name: str, force_refresh: bool = False) -> List[str]:
+        """Return available voice identifiers reported by ``/api/show`` for ``model_name``."""
+        if not model_name:
+            return []
+
+        if not force_refresh and model_name in self._voices_cache:
+            return list(self._voices_cache[model_name])
+
+        show_data = self.show_model(model_name)
+        voices: List[str] = []
+        if show_data and isinstance(show_data.get("voices"), list):
+            for v in show_data["voices"]:
+                if isinstance(v, str) and v.strip():
+                    voices.append(v.strip())
+                elif isinstance(v, dict) and v.get("name"):
+                    voices.append(str(v["name"]).strip())
+
+        self._voices_cache[model_name] = voices
+        return list(voices)
+
+    def find_speech_models(self, models: List[Dict]) -> List[str]:
+        """Return names of installed models that support speech synthesis (TTS)."""
+        result = []
+        for m in models:
+            name = m.get("name")
+            if name and self.supports_speech(name, model_dict=m):
+                result.append(name)
+        return result
+
+    def find_audio_models(self, models: List[Dict]) -> List[str]:
+        """Return names of installed models that support audio input (STT)."""
+        result = []
+        for m in models:
+            name = m.get("name")
+            if name and self.supports_audio(name, model_dict=m):
+                result.append(name)
+        return result
+
+    @staticmethod
+    def fix_wav_header(raw: bytes) -> bytes:
+        """Repair streaming WAV headers where RIFF/data chunk sizes are ``0xFFFFFFFF``.
+
+        Ollama's ``/v1/audio/speech`` returns a streaming WAV header whose chunk sizes
+        are set to ``0xFFFFFFFF``. Rewriting the real byte lengths ensures every browser
+        displays accurate duration and allows seeking on saved ``.wav`` clips.
+        """
+        if len(raw) < 44 or raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
+            return raw
+
+        buf = bytearray(raw)
+        struct.pack_into("<I", buf, 4, len(buf) - 8)
+        pos = 12
+        while pos + 8 <= len(buf):
+            chunk_id = bytes(buf[pos:pos + 4])
+            chunk_size = struct.unpack_from("<I", buf, pos + 4)[0]
+            if chunk_id == b"data":
+                struct.pack_into("<I", buf, pos + 4, len(buf) - (pos + 8))
+                break
+            if chunk_size == 0xFFFFFFFF:
+                break
+            pos += 8 + chunk_size + (chunk_size % 2)
+        return bytes(buf)
+
+    @staticmethod
+    def prepare_text_for_tts(text: str, skip_actions: bool = True) -> str:
+        """Clean roleplay text before sending it to text-to-speech.
+
+        - Removes system notices like ``*[Génération interrompue]*``
+        - Preserves ``**bold**`` spoken emphasis (removes only the markdown stars)
+        - When ``skip_actions=True``, strips ``*italic roleplay actions*`` so the
+          voice only speaks dialogue
+        - Strips remaining markdown syntax and collapses whitespace
+        """
+        if not text:
+            return ""
+
+        cleaned = text
+        # Strip PersonaDock interruption / repetition footers
+        cleaned = re.sub(r"\*?\[(?:Génération interrompue|Répétition détectée[^\]]*)\]\*?", "", cleaned)
+        # Convert **bold** to plain text first so it's never confused with *actions*
+        cleaned = re.sub(r"\*\*([^*]+?)\*\*", r"\1", cleaned)
+
+        if skip_actions:
+            # Remove single-asterisk *action/thought* blocks
+            cleaned = re.sub(r"(?<!\*)\*(?!\*)([^*\n]+?)(?<!\*)\*(?!\*)", " ", cleaned)
+        else:
+            cleaned = cleaned.replace("*", "")
+
+        # Strip common markdown decorations
+        cleaned = re.sub(r"^#{1,6}\s+", "", cleaned, flags=re.MULTILINE)
+        cleaned = re.sub(r"`([^`]*)`", r"\1", cleaned)
+        cleaned = cleaned.replace("__", "")
+        # Remove surrounding dialogue quotes left alone after stripping actions
+        cleaned = re.sub(r"[«»\"“”]", "", cleaned)
+        # Collapse whitespace
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        return cleaned
+
+    def text_to_speech(
+        self,
+        model: str,
+        text: str,
+        voice: str = "default",
+        speed: float = 1.0,
+        response_format: str = "wav",
+    ) -> bytes:
+        """Synthesize speech audio via Ollama's ``POST /v1/audio/speech`` endpoint.
+
+        Returns:
+            Raw audio bytes (with repaired WAV header when ``response_format == 'wav'``).
+        """
+        if not text or not text.strip():
+            return b""
+
+        payload: Dict[str, object] = {
+            "model": model,
+            "input": text.strip(),
+            "response_format": response_format,
+        }
+        if voice:
+            payload["voice"] = voice
+        if speed and speed != 1.0:
+            payload["speed"] = float(speed)
+
+        _log.debug(
+            f"TTS request → model={model}, voice={voice}, len={len(text.strip())}"
+        )
+
+        try:
+            response = requests.post(
+                f"{self.base_url}/v1/audio/speech",
+                json=payload,
+                timeout=max(self.timeout, 90),
+            )
+            response.raise_for_status()
+            audio_bytes = response.content
+            if response_format == "wav":
+                audio_bytes = self.fix_wav_header(audio_bytes)
+            return audio_bytes
+        except requests.exceptions.ConnectionError as e:
+            _log.error(f"Ollama TTS connection error: {e}")
+            raise OllamaConnectionError(
+                f"Cannot reach Ollama at {self.base_url} for TTS."
+            ) from e
+        except requests.exceptions.Timeout as e:
+            _log.error(f"Ollama TTS timeout: {e}")
+            raise OllamaConnectionError("Ollama TTS request timed out.") from e
+        except requests.exceptions.RequestException as e:
+            raise OllamaAPIError(f"TTS request failed: {e}") from e
+
+    def transcribe_audio(
+        self,
+        model: str,
+        audio_bytes: bytes,
+        filename: str = "recording.wav",
+        mime_type: str = "audio/wav",
+    ) -> str:
+        """Transcribe recorded audio via Ollama's ``POST /v1/audio/transcriptions``."""
+        if not audio_bytes:
+            return ""
+
+        _log.debug(f"STT request → model={model}, bytes={len(audio_bytes)}")
+
+        try:
+            response = requests.post(
+                f"{self.base_url}/v1/audio/transcriptions",
+                files={"file": (filename, audio_bytes, mime_type)},
+                data={"model": model},
+                timeout=max(self.timeout, 60),
+            )
+            response.raise_for_status()
+            data = response.json()
+            return str(data.get("text", "")).strip()
+        except requests.exceptions.ConnectionError as e:
+            _log.error(f"Ollama STT connection error: {e}")
+            raise OllamaConnectionError(
+                f"Cannot reach Ollama at {self.base_url} for audio transcription."
+            ) from e
+        except requests.exceptions.Timeout as e:
+            _log.error(f"Ollama STT timeout: {e}")
+            raise OllamaConnectionError("Ollama transcription timed out.") from e
+        except (requests.exceptions.RequestException, ValueError) as e:
+            raise OllamaAPIError(f"Transcription failed: {e}") from e

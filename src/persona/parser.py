@@ -51,6 +51,14 @@ class PersonaParser:
         # Get file modification time
         last_modified = datetime.fromtimestamp(file_path.stat().st_mtime)
 
+        # Merge voice config with defaults so partial YAML blocks stay valid
+        raw_voice = metadata.get('voice') or {}
+        voice_cfg = {
+            'enabled': raw_voice.get('enabled', True),
+            'voice': raw_voice.get('voice', 'default') or 'default',
+            'skip_actions': raw_voice.get('skip_actions', True),
+        }
+
         # Create Persona object
         return Persona(
             # Metadata
@@ -61,6 +69,7 @@ class PersonaParser:
             temperature=metadata.get('temperature', 0.9),
             top_p=metadata.get('top_p', 0.95),
             num_predict=metadata.get('num_predict', None),
+            language=metadata.get('language', 'auto'),
             created_at=metadata.get('created_at'),
             version=metadata.get('version', '1.0'),
             avatar=metadata.get('avatar', {'default': None, 'moods': {}}),
@@ -69,6 +78,7 @@ class PersonaParser:
                 'sensitivity': 0.7,
                 'update_frequency': 50
             }),
+            voice=voice_cfg,
 
             # Content sections
             identity=sections.get('Identity', ''),
@@ -198,10 +208,12 @@ class PersonaParser:
             'temperature': persona.temperature,
             'top_p': persona.top_p,
             'num_predict': persona.num_predict,
+            'language': persona.language,
             'created_at': persona.created_at.isoformat() if persona.created_at else None,
             'version': persona.version,
             'avatar': persona.avatar,
-            'mood_detection': persona.mood_detection
+            'mood_detection': persona.mood_detection,
+            'voice': persona.voice,
         }
 
         # Build content

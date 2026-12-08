@@ -107,5 +107,12 @@ DEFAULT_SETTINGS = {
     'auto_test_connection': True,  # Auto-test Ollama on startup
     'communication_language': 'auto',  # 'auto', 'en', 'fr', 'bilingual'
     'avatar_position': 'left',  # 'left', 'right', 'alternating'
+    'tts_enabled': False,
+    'tts_model': None,  # None = auto-pick active or first speech-capable model
+    'tts_voice': 'auto',  # 'auto' = persona default, or explicit voice name
+    'tts_autoplay': True,
+    'tts_skip_actions': True,
+    'stt_enabled': True,
+    'stt_model': None,  # None = auto-pick active or first audio-capable model
     'last_updated': None
 }

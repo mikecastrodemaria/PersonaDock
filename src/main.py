@@ -43,7 +43,7 @@ from mood_detector import detect_mood
 from core.ollama_client import OllamaClient
 from core.database import Database
 from core.settings import SettingsManager
-from core.media_manager import save_chat_image, resolve_media_path
+from core.media_manager import save_chat_image, save_chat_audio, resolve_media_path
 from core.exceptions import (
     OllamaConnectionError,
     OllamaAPIError,
@@ -236,6 +236,120 @@ def _get_model_capabilities(model_name: str | None) -> list[str]:
     return client.get_model_capabilities(
         model_name, model_dict=_find_model_dict(model_name)
     )
+
+
+def _get_effective_tts_model() -> str | None:
+    """Resolve the active TTS model (explicit override, active model if speech-capable, or first installed)."""
+    client = st.session_state.get("ollama_client")
+    models = st.session_state.get("available_models", [])
+    if not client or not models:
+        return None
+
+    speech_models = client.find_speech_models(models)
+    if not speech_models:
+        return None
+
+    settings = st.session_state.get("settings_manager")
+    saved = settings.get("tts_model") if settings else None
+    if saved and saved in speech_models:
+        return saved
+
+    active = st.session_state.get("selected_model")
+    if active and active in speech_models:
+        return active
+
+    return speech_models[0]
+
+
+def _get_effective_stt_model() -> str | None:
+    """Resolve the active STT model (explicit override, active model if audio-capable, or first installed)."""
+    client = st.session_state.get("ollama_client")
+    models = st.session_state.get("available_models", [])
+    if not client or not models:
+        return None
+
+    audio_models = client.find_audio_models(models)
+    if not audio_models:
+        return None
+
+    settings = st.session_state.get("settings_manager")
+    saved = settings.get("stt_model") if settings else None
+    if saved and saved in audio_models:
+        return saved
+
+    active = st.session_state.get("selected_model")
+    if active and active in audio_models:
+        return active
+
+    return audio_models[0]
+
+
+def _resolve_tts_voice(persona: Persona | None) -> str:
+    """Pick the voice name: global override if set, else persona voice, else 'default'."""
+    settings = st.session_state.get("settings_manager")
+    global_voice = settings.get("tts_voice", "auto") if settings else "auto"
+    if global_voice and global_voice != "auto":
+        return global_voice
+    if persona and isinstance(persona.voice, dict):
+        p_voice = persona.voice.get("voice")
+        if p_voice:
+            return p_voice
+    return "default"
+
+
+def _resolve_tts_skip_actions(persona: Persona | None) -> bool:
+    """Determine whether *italic actions* should be omitted from speech synthesis."""
+    settings = st.session_state.get("settings_manager")
+    if settings and settings.get("tts_skip_actions") is not None:
+        return bool(settings.get("tts_skip_actions"))
+    if persona and isinstance(persona.voice, dict):
+        return bool(persona.voice.get("skip_actions", True))
+    return True
+
+
+def _synthesize_and_save_audio(
+    conversation_id: str,
+    text: str,
+    persona: Persona | None,
+    message_id: int | None = None,
+) -> str | None:
+    """Generate TTS audio via Ollama, persist WAV on disk, and update DB metadata."""
+    tts_model = _get_effective_tts_model()
+    if not tts_model:
+        return None
+
+    skip_actions = _resolve_tts_skip_actions(persona)
+    spoken_text = OllamaClient.prepare_text_for_tts(text, skip_actions=skip_actions)
+    if not spoken_text:
+        return None
+
+    voice = _resolve_tts_voice(persona)
+    wav_bytes = st.session_state.ollama_client.text_to_speech(
+        model=tts_model,
+        text=spoken_text,
+        voice=voice,
+    )
+    if not wav_bytes:
+        return None
+
+    rel_path = save_chat_audio(conversation_id, wav_bytes, ext="wav", prefix="aud")
+    if message_id is not None:
+        try:
+            st.session_state.conversation_manager.update_message_metadata(
+                message_id, {"audio": rel_path}
+            )
+        except Exception as e:
+            _log.warning(f"Failed to persist audio metadata for message {message_id}: {e}")
+    return rel_path
+
+
+def _render_message_audio(audio_rel_path: str | None, autoplay: bool = False) -> None:
+    """Render an audio player if a persisted audio file exists."""
+    if not audio_rel_path:
+        return
+    abs_path = resolve_media_path(audio_rel_path)
+    if abs_path:
+        st.audio(str(abs_path), format="audio/wav", autoplay=autoplay)
 
 
 def _render_message_images(images: list[str] | None, key_suffix: str) -> None:
@@ -673,6 +787,133 @@ def render_sidebar():
             if "vision" in active_caps:
                 st.caption("📷 Envoi de photos activé dans la barre de chat")
 
+            # === VOICE & AUDIO (OMNI / TTS / STT) ===
+            speech_models = st.session_state.ollama_client.find_speech_models(models)
+            audio_models = st.session_state.ollama_client.find_audio_models(models)
+            if speech_models or audio_models:
+                settings_mgr = st.session_state.settings_manager
+                tts_enabled = bool(settings_mgr.get("tts_enabled", False))
+                with st.expander("🎙️ Voix & Audio", expanded=tts_enabled):
+                    if speech_models:
+                        new_tts_enabled = st.toggle(
+                            "🔊 Synthèse vocale (TTS)",
+                            value=tts_enabled,
+                            key="sidebar_tts_enabled",
+                            help="Fait parler le persona via un modèle Ollama vocal (ex. lfm3-omni).",
+                        )
+                        if new_tts_enabled != tts_enabled:
+                            settings_mgr.set("tts_enabled", new_tts_enabled)
+                            settings_mgr.save()
+                            st.rerun()
+
+                        if new_tts_enabled:
+                            saved_tts_model = settings_mgr.get("tts_model")
+                            auto_tts = (
+                                st.session_state.selected_model
+                                if st.session_state.selected_model in speech_models
+                                else speech_models[0]
+                            )
+                            tts_model_choices = [None] + speech_models
+                            tts_idx = (
+                                tts_model_choices.index(saved_tts_model)
+                                if saved_tts_model in tts_model_choices
+                                else 0
+                            )
+                            new_tts_model = st.selectbox(
+                                "Modèle vocal",
+                                options=tts_model_choices,
+                                index=tts_idx,
+                                format_func=lambda m: f"✨ Auto ({auto_tts})" if m is None else m,
+                                key="sidebar_tts_model",
+                                help="Utilise le modèle actif s'il gère la voix, ou délègue à un modèle Omni/TTS dédié.",
+                            )
+                            if new_tts_model != saved_tts_model:
+                                settings_mgr.set("tts_model", new_tts_model)
+                                settings_mgr.save()
+
+                            eff_tts_model = new_tts_model or auto_tts
+                            voices = st.session_state.ollama_client.get_model_voices(eff_tts_model)
+                            current_voice = settings_mgr.get("tts_voice", "auto")
+                            voice_choices = ["auto"] + [v for v in voices if v != "auto"]
+                            if current_voice not in voice_choices:
+                                voice_choices.append(current_voice)
+                            persona_v = (
+                                st.session_state.selected_persona.voice.get("voice", "default")
+                                if st.session_state.selected_persona
+                                and isinstance(st.session_state.selected_persona.voice, dict)
+                                else "default"
+                            )
+                            new_voice = st.selectbox(
+                                "Voix",
+                                options=voice_choices,
+                                index=voice_choices.index(current_voice),
+                                format_func=lambda v: f"🎭 Persona ({persona_v})" if v == "auto" else v,
+                                key="sidebar_tts_voice",
+                            )
+                            if new_voice != current_voice:
+                                settings_mgr.set("tts_voice", new_voice)
+                                settings_mgr.save()
+
+                            curr_autoplay = bool(settings_mgr.get("tts_autoplay", True))
+                            new_autoplay = st.toggle(
+                                "Lecture automatique",
+                                value=curr_autoplay,
+                                key="sidebar_tts_autoplay",
+                            )
+                            if new_autoplay != curr_autoplay:
+                                settings_mgr.set("tts_autoplay", new_autoplay)
+                                settings_mgr.save()
+
+                            curr_skip = bool(settings_mgr.get("tts_skip_actions", True))
+                            new_skip = st.toggle(
+                                "Ignorer les *actions*",
+                                value=curr_skip,
+                                key="sidebar_tts_skip_actions",
+                                help="Ne lit que les dialogues, sans les didascalies entre astérisques.",
+                            )
+                            if new_skip != curr_skip:
+                                settings_mgr.set("tts_skip_actions", new_skip)
+                                settings_mgr.save()
+
+                    if audio_models:
+                        if speech_models:
+                            st.divider()
+                        curr_stt = bool(settings_mgr.get("stt_enabled", True))
+                        new_stt = st.toggle(
+                            "🎙️ Micro dans le chat",
+                            value=curr_stt,
+                            key="sidebar_stt_enabled",
+                            help="Active le bouton micro dans la barre de saisie (transcription locale via Ollama).",
+                        )
+                        if new_stt != curr_stt:
+                            settings_mgr.set("stt_enabled", new_stt)
+                            settings_mgr.save()
+                            st.rerun()
+
+                        if new_stt and len(audio_models) > 1:
+                            saved_stt_model = settings_mgr.get("stt_model")
+                            auto_stt = (
+                                st.session_state.selected_model
+                                if st.session_state.selected_model in audio_models
+                                else audio_models[0]
+                            )
+                            stt_choices = [None] + audio_models
+                            stt_idx = (
+                                stt_choices.index(saved_stt_model)
+                                if saved_stt_model in stt_choices
+                                else 0
+                            )
+                            new_stt_model = st.selectbox(
+                                "Modèle micro (STT)",
+                                options=stt_choices,
+                                index=stt_idx,
+                                format_func=lambda m: f"✨ Auto ({auto_stt})" if m is None else m,
+                                key="sidebar_stt_model",
+                            )
+                            if new_stt_model != saved_stt_model:
+                                settings_mgr.set("stt_model", new_stt_model)
+                                settings_mgr.save()
+
         st.divider()
 
         # === DATABASE STATS ===
@@ -939,10 +1180,10 @@ def load_conversation(conversation_id: str):
         # Load messages
         messages = st.session_state.conversation_manager.get_messages(conversation_id)
 
-        # Convert to dict format for display (preserve mood, images, audio from metadata)
+        # Convert to dict format for display (preserve id, mood, images, audio from metadata)
         st.session_state.messages = []
         for msg in messages:
-            entry = {"role": msg.role, "content": msg.content}
+            entry = {"id": msg.id, "role": msg.role, "content": msg.content}
             meta = (msg.metadata or {}) if hasattr(msg, "metadata") else {}
             if meta.get("mood"):
                 entry["mood"] = meta["mood"]
@@ -1101,22 +1342,35 @@ def render_chat():
             pass
     model_caps = _get_model_capabilities(active_model)
     is_vision = "vision" in model_caps
+    effective_tts_model = _get_effective_tts_model()
+    effective_stt_model = _get_effective_stt_model()
+    is_stt_ready = bool(
+        st.session_state.settings_manager.get("stt_enabled", True) and effective_stt_model
+    )
 
-    # Capture prompt (+ native photo attachment when active model supports vision)
-    if is_vision:
-        chat_submission = st.chat_input(
-            "Écris un message ou joins des photos...",
-            accept_file="multiple",
-            file_type=CHAT_IMAGE_ALLOWED_EXTENSIONS,
-            key="chat_input_vision",
-        )
+    # Dynamic placeholder reflecting active modalities
+    if is_vision and is_stt_ready:
+        _placeholder = "Écris un message, joins des photos ou parle au micro..."
+    elif is_vision:
+        _placeholder = "Écris un message ou joins des photos..."
+    elif is_stt_ready:
+        _placeholder = "Écris un message ou parle au micro..."
     else:
-        chat_submission = st.chat_input(
-            "Type a message...",
-            key="chat_input_text",
-        )
+        _placeholder = "Type a message..."
 
-    # If user sent a prompt (and/or photos), process and add user message BEFORE rendering
+    # Capture prompt (+ native photo attachment & microphone when supported)
+    chat_input_kwargs = {
+        "key": f"chat_input_v{int(is_vision)}_a{int(is_stt_ready)}",
+    }
+    if is_vision:
+        chat_input_kwargs["accept_file"] = "multiple"
+        chat_input_kwargs["file_type"] = CHAT_IMAGE_ALLOWED_EXTENSIONS
+    if is_stt_ready:
+        chat_input_kwargs["accept_audio"] = True
+
+    chat_submission = st.chat_input(_placeholder, **chat_input_kwargs)
+
+    # If user sent a prompt (and/or photos / voice recording), process BEFORE rendering
     pending_prompt = None
     image_data_list = []
     if chat_submission:
@@ -1125,9 +1379,35 @@ def render_chat():
         if isinstance(chat_submission, str):
             prompt_text = chat_submission.strip()
             attached_files = []
+            attached_audio = None
         else:
             prompt_text = (chat_submission.text or "").strip()
             attached_files = list(chat_submission.files or [])
+            attached_audio = getattr(chat_submission, "audio", None)
+
+        # Process voice input (STT via local Ollama audio model)
+        user_audio_rel_path = None
+        if attached_audio is not None and effective_stt_model:
+            try:
+                if hasattr(attached_audio, "seek"):
+                    attached_audio.seek(0)
+                raw_audio = attached_audio.read()
+                if raw_audio:
+                    user_audio_rel_path = save_chat_audio(
+                        conv.id, raw_audio, ext="wav", prefix="usr"
+                    )
+                    with st.spinner("🎙️ Transcription vocale en cours..."):
+                        transcript = st.session_state.ollama_client.transcribe_audio(
+                            model=effective_stt_model,
+                            audio_bytes=raw_audio,
+                            filename=getattr(attached_audio, "name", "recording.wav") or "recording.wav",
+                        )
+                    if transcript:
+                        prompt_text = f"{prompt_text}\n{transcript}".strip() if prompt_text else transcript
+                    else:
+                        st.warning("Aucune parole détectée dans l'enregistrement.")
+            except Exception as e:
+                st.error(f"Erreur transcription audio : {e}")
 
         # Process uploaded images (validate, orient, resize, persist to data/media)
         saved_rel_paths = []
@@ -1149,30 +1429,36 @@ def render_chat():
             )
 
         if prompt_text:
-            user_metadata = {"images": saved_rel_paths} if saved_rel_paths else None
+            user_metadata = {}
+            if saved_rel_paths:
+                user_metadata["images"] = saved_rel_paths
+            if user_audio_rel_path:
+                user_metadata["audio"] = user_audio_rel_path
 
-            # Save user message to DB (with persisted image paths in metadata)
+            # Save user message to DB (with persisted image/audio paths in metadata)
             try:
-                st.session_state.conversation_manager.add_message(
+                saved_user_msg = st.session_state.conversation_manager.add_message(
                     conversation_id=conv.id,
                     role="user",
                     content=prompt_text,
-                    metadata=user_metadata,
+                    metadata=user_metadata or None,
                 )
             except Exception as e:
                 st.error(f"Error saving message: {e}")
                 return
 
             # Add user message to history so it renders cleanly (normal + conv mode)
-            user_msg = {"role": "user", "content": prompt_text}
+            user_msg = {"id": saved_user_msg.id, "role": "user", "content": prompt_text}
             if saved_rel_paths:
                 user_msg["images"] = saved_rel_paths
+            if user_audio_rel_path:
+                user_msg["audio"] = user_audio_rel_path
             st.session_state.messages.append(user_msg)
             st.session_state.conv_mode_index = 0  # Jump to latest on new message
             pending_prompt = prompt_text  # Mark that we need to generate a response
             _log.info(
                 f"User message sent (conv={conv.id}, len={len(prompt_text)}, "
-                f"images={len(saved_rel_paths)})"
+                f"images={len(saved_rel_paths)}, voice={bool(user_audio_rel_path)})"
             )
 
     avatar_position = st.session_state.settings_manager.get('avatar_position', 'left')
@@ -1186,8 +1472,36 @@ def render_chat():
         if name:
             st.caption(name)
 
-    def _render_message(role, content, images=None, assistant_idx=0, mood=None, msg_idx=0):
+    # One-shot autoplay path (used when clicking "🔊 Écouter" on an existing message)
+    _autoplay_target = st.session_state.pop("_autoplay_audio", None)
+
+    def _render_tts_control(msg_dict: dict, btn_key: str):
+        """Render audio player for an assistant message, or an on-demand listen button."""
+        audio_path = msg_dict.get("audio")
+        if audio_path:
+            _render_message_audio(audio_path, autoplay=(audio_path == _autoplay_target))
+        elif effective_tts_model and msg_dict.get("content"):
+            if st.button("🔊 Écouter", key=btn_key, help=f"Synthèse vocale via {effective_tts_model}"):
+                with st.spinner("🔊 Synthèse vocale..."):
+                    try:
+                        rel_audio = _synthesize_and_save_audio(
+                            conv.id,
+                            msg_dict["content"],
+                            st.session_state.selected_persona,
+                            message_id=msg_dict.get("id"),
+                        )
+                        if rel_audio:
+                            msg_dict["audio"] = rel_audio
+                            st.session_state["_autoplay_audio"] = rel_audio
+                            st.rerun()
+                        else:
+                            st.info("Aucun dialogue à prononcer dans ce message.")
+                    except Exception as e:
+                        st.error(f"Erreur TTS : {e}")
+
+    def _render_message(role, content, images=None, assistant_idx=0, mood=None, msg_idx=0, msg_dict=None):
         """Render a chat message with per-message avatar (mood-aware) and media."""
+        msg_obj = msg_dict or {"role": role, "content": content}
         if role == "assistant":
             msg_avatar = get_assistant_avatar(mood) or default_assistant_avatar
             mood_label = mood.replace("_", " ") if mood else None
@@ -1208,16 +1522,19 @@ def render_chat():
                         with col_text:
                             st.markdown(content)
                             _render_message_images(images, f"asst_{msg_idx}")
+                            _render_tts_control(msg_obj, f"tts_norm_{msg_idx}")
                     else:
                         col_text, col_img = st.columns([5, 1])
                         with col_text:
                             st.markdown(content)
                             _render_message_images(images, f"asst_{msg_idx}")
+                            _render_tts_control(msg_obj, f"tts_norm_{msg_idx}")
                         with col_img:
                             _avatar_col(msg_avatar, mood_label, persona_name)
                 else:
                     st.markdown(content)
                     _render_message_images(images, f"asst_{msg_idx}")
+                    _render_tts_control(msg_obj, f"tts_norm_{msg_idx}")
 
         elif role == "user":
             _user_on_right = (avatar_position != 'right')
@@ -1228,6 +1545,7 @@ def render_chat():
                         with col_text:
                             st.markdown(content)
                             _render_message_images(images, f"usr_{msg_idx}")
+                            _render_message_audio(msg_obj.get("audio"), autoplay=False)
                         with col_img:
                             if user_avatar:
                                 st.image(user_avatar, width=150)
@@ -1243,9 +1561,11 @@ def render_chat():
                         with col_text:
                             st.markdown(content)
                             _render_message_images(images, f"usr_{msg_idx}")
+                            _render_message_audio(msg_obj.get("audio"), autoplay=False)
                 else:
                     st.markdown(content)
                     _render_message_images(images, f"usr_{msg_idx}")
+                    _render_message_audio(msg_obj.get("audio"), autoplay=False)
         else:
             with st.chat_message(role):
                 st.markdown(content)
@@ -1270,6 +1590,7 @@ def render_chat():
 
     # Initialise before branching so both paths can reference these safely
     _conv_stream_placeholder = None
+    _conv_audio_placeholder = None
     _mood_placeholder = None
     _conv_avatar_placeholder = None
     _ai_render = 0
@@ -1333,6 +1654,7 @@ def render_chat():
                 unsafe_allow_html=True
             )
             _render_message_images(user_msg.get("images"), f"conv_usr_{view_idx}")
+            _render_message_audio(user_msg.get("audio"), autoplay=False)
             # Assistant message or streaming placeholder
             if asst_msg:
                 st.markdown(
@@ -1343,9 +1665,11 @@ def render_chat():
                     unsafe_allow_html=True
                 )
                 _render_message_images(asst_msg.get("images"), f"conv_asst_{view_idx}")
+                _render_tts_control(asst_msg, f"tts_conv_{view_idx}")
             elif pending_prompt:
-                # Streaming will write here
+                # Streaming will write here, followed by live TTS player
                 _conv_stream_placeholder = st.empty()
+                _conv_audio_placeholder = st.empty()
             else:
                 st.caption("_(en attente de réponse...)_")
 
@@ -1357,7 +1681,7 @@ def render_chat():
                 continue
             _render_message(role, message["content"], message.get("images"),
                             assistant_idx=_ai_render, mood=message.get("mood"),
-                            msg_idx=_msg_idx)
+                            msg_idx=_msg_idx, msg_dict=message)
             if role == "assistant":
                 _ai_render += 1
 
@@ -1453,9 +1777,11 @@ def render_chat():
                         st.markdown(response_generator)
                         return response_generator
 
+            _live_audio_placeholder = None
             if _conv_stream_placeholder is not None:
                 # Conv mode: no chat_message wrapper, stream into col_mid
                 response = _run_streaming(_conv_stream_placeholder)
+                _live_audio_placeholder = _conv_audio_placeholder
             else:
                 # Normal mode: chat_message wrapper with avatar columns
                 if avatar_position == 'right':
@@ -1483,8 +1809,11 @@ def render_chat():
                                 if persona_name:
                                     st.caption(persona_name)
                         response = _run_streaming(col_text)
+                        with col_text:
+                            _live_audio_placeholder = st.empty()
                     else:
                         response = _run_streaming(st.container())
+                        _live_audio_placeholder = st.empty()
 
             # Detect mood from response — stored per message
             detected_mood = None
@@ -1503,18 +1832,54 @@ def render_chat():
                     if new_avatar:
                         _conv_avatar_placeholder.image(new_avatar, width=150)
 
-            # Save response to DB (with mood metadata for persistence)
-            st.session_state.conversation_manager.add_message(
+            # Synthesize voice (TTS) if enabled and a speech model is available
+            audio_rel_path = None
+            tts_enabled = bool(st.session_state.settings_manager.get("tts_enabled", False))
+            if tts_enabled and effective_tts_model and response and response != "[Streaming error]":
+                tts_autoplay = bool(st.session_state.settings_manager.get("tts_autoplay", True))
+                if _live_audio_placeholder is not None:
+                    _live_audio_placeholder.caption("🔊 *Synthèse vocale en cours…*")
+                try:
+                    audio_rel_path = _synthesize_and_save_audio(
+                        conv.id,
+                        response,
+                        persona,
+                    )
+                    if audio_rel_path and _live_audio_placeholder is not None:
+                        abs_audio = resolve_media_path(audio_rel_path)
+                        if abs_audio:
+                            with _live_audio_placeholder.container():
+                                st.audio(str(abs_audio), format="audio/wav", autoplay=tts_autoplay)
+                    elif _live_audio_placeholder is not None:
+                        _live_audio_placeholder.empty()
+                except Exception as e:
+                    _log.warning(f"TTS generation failed: {e}")
+                    if _live_audio_placeholder is not None:
+                        _live_audio_placeholder.warning(f"Synthèse vocale indisponible : {e}")
+
+            # Save response to DB (with mood + audio metadata for persistence)
+            asst_metadata = {}
+            if detected_mood:
+                asst_metadata["mood"] = detected_mood
+            if audio_rel_path:
+                asst_metadata["audio"] = audio_rel_path
+
+            saved_asst_msg = st.session_state.conversation_manager.add_message(
                 conversation_id=conv.id,
                 role="assistant",
                 content=response,
-                metadata={"mood": detected_mood} if detected_mood else None
+                metadata=asst_metadata or None,
             )
-            msg = {"role": "assistant", "content": response}
+            msg = {"id": saved_asst_msg.id, "role": "assistant", "content": response}
             if detected_mood:
                 msg["mood"] = detected_mood
+            if audio_rel_path:
+                msg["audio"] = audio_rel_path
             st.session_state.messages.append(msg)
-            _log.info(f"Assistant response saved (mood={detected_mood}, len={len(response)})")
+            _log.info(
+                f"Assistant response saved (mood={detected_mood}, "
+                f"audio={bool(audio_rel_path)}, len={len(response)})"
+            )
 
         except OllamaConnectionError as e:
             _log.error(f"Ollama connection error: {e}")

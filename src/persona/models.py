@@ -52,6 +52,13 @@ class Persona:
         "update_frequency": 50
     })
 
+    # Voice synthesis (TTS via Ollama Omni / Speech models)
+    voice: Dict = field(default_factory=lambda: {
+        "enabled": True,
+        "voice": "default",
+        "skip_actions": True,
+    })
+
     # Content sections (from Markdown)
     identity: str = ""
     system_prompt: str = ""

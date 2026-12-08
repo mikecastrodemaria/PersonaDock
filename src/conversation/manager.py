@@ -306,6 +306,27 @@ class ConversationManager:
             self.db.rollback()
             raise DatabaseError(f"Failed to add message: {e}") from e
 
+    def update_message_metadata(self, message_id: int, metadata: Dict) -> None:
+        """Merge/update ``metadata_json`` for an existing message."""
+        try:
+            cursor = self.db.execute(
+                "SELECT metadata_json FROM messages WHERE id = ?",
+                (message_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                return
+            current = json.loads(row["metadata_json"]) if row["metadata_json"] else {}
+            current.update(metadata)
+            self.db.execute(
+                "UPDATE messages SET metadata_json = ? WHERE id = ?",
+                (json.dumps(current), message_id),
+            )
+            self.db.commit()
+        except Exception as e:
+            self.db.rollback()
+            raise DatabaseError(f"Failed to update message metadata: {e}") from e
+
     def get_messages(
         self,
         conversation_id: str,
