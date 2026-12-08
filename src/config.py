@@ -36,6 +36,7 @@ PERSONAS_DIR = DATA_DIR / "personas"
 TEMPLATES_DIR = PERSONAS_DIR / "templates"
 EXPORTS_DIR = DATA_DIR / "exports"
 AVATARS_DIR = DATA_DIR / "avatars"
+MEDIA_DIR = DATA_DIR / "media"
 DB_PATH = PROJECT_ROOT / _env("DATABASE_PATH", "data/personadock.db")
 SETTINGS_PATH = DATA_DIR / "user_settings.json"
 LOGS_DIR = PROJECT_ROOT / "logs"
@@ -49,14 +50,18 @@ OLLAMA_TIMEOUT = int(_env("OLLAMA_TIMEOUT", "30"))  # seconds
 
 # Chat
 MAX_HISTORY_MESSAGES = 20
-DEFAULT_TEMPERATURE = 0.9
-DEFAULT_TOP_P = 0.95
+DEFAULT_TEMPERATURE = 0.7
+DEFAULT_TOP_P = 0.85
 STREAMING_ENABLED = True  # Enable real-time token streaming
-DEFAULT_NUM_PREDICT = 4096  # Max tokens per response (anti-loop safety)
+DEFAULT_NUM_PREDICT = 600  # Max tokens per response (forces concision)
 DEFAULT_REPEAT_PENALTY = 1.3  # Penalize repeated tokens (1.0 = no penalty, higher = more variety)
 DEFAULT_REPEAT_LAST_N = 256  # How many tokens back to check for repetition
 REPETITION_WINDOW = 200  # Characters to check for repetition
 REPETITION_THRESHOLD = 3  # Stop if same block repeats N times
+DEFAULT_STOP_TOKENS = [
+    "[Author", "[Scenario", "[Note", "[Concision",
+    "[Style", "[CONTEXT", "\nUser:",
+]
 
 # Lorebook
 MAX_LORE_ENTRIES = 5
@@ -66,6 +71,11 @@ MAX_LORE_TOKENS = 500
 AVATAR_MAX_SIZE_MB = 5
 AVATAR_TARGET_SIZE = (512, 512)  # Auto-resize uploaded avatars to this size
 AVATAR_ALLOWED_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif"]
+
+# Chat Media (Vision images & Audio clips)
+CHAT_IMAGE_MAX_DIM = 1024  # Max width/height in px before sending to Ollama Vision
+CHAT_IMAGE_MAX_SIZE_MB = 15
+CHAT_IMAGE_ALLOWED_EXTENSIONS = ["png", "jpg", "jpeg", "webp"]
 
 # Mood System (V2)
 MOOD_DETECTION_ENABLED = True  # Keyword-based mood detection
@@ -104,4 +114,5 @@ def ensure_data_dirs():
     TEMPLATES_DIR.mkdir(exist_ok=True)
     EXPORTS_DIR.mkdir(exist_ok=True)
     AVATARS_DIR.mkdir(exist_ok=True)
+    MEDIA_DIR.mkdir(exist_ok=True)
     LOGS_DIR.mkdir(exist_ok=True)

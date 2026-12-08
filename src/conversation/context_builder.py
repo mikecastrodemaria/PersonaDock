@@ -1,7 +1,43 @@
 """Context builder for constructing prompts with persona data"""
 
+import re
 from typing import List, Dict, Tuple
 from persona.models import Persona
+
+
+_BOLD_LABEL_RE = re.compile(r"\*\*([^*\n]+?)\*\*\s*:?\s*", re.MULTILINE)
+_HEADER_RE = re.compile(r"^#{1,6}\s+.*$", re.MULTILINE)
+_BULLET_RE = re.compile(r"^\s*[-*]\s+", re.MULTILINE)
+
+_BEHAVIOR_WRAPPER = (
+    "Tu vas jouer le personnage décrit ci-dessous. "
+    "Réponds UNIQUEMENT comme ce personnage.\n\n"
+    "AUTORISÉ : tes répliques (dialogue), tes actions et gestes brefs entre "
+    "*astérisques* (ex: *elle sourit*, *il pose son téléphone*), tes pensées "
+    "rapides en *italique*.\n\n"
+    "INTERDIT : préfixer tes réponses par des labels comme \"Style narratif :\", "
+    "\"Voix du personnage :\", \"Concision :\", \"[Note]\", \"[Author's Note]\", "
+    "ou tout autre titre de section. INTERDIT : commenter la scène en tant que "
+    "narrateur extérieur (ex: \"Ainsi se poursuit la conversation...\"). "
+    "INTERDIT : mentionner que tu es une IA ou un assistant.\n\n"
+    "Reste concis : 1 à 3 phrases max sauf demande explicite.\n\n"
+    "--- PERSONNAGE ---\n"
+)
+
+
+def _clean_persona_text(text: str) -> str:
+    """Strip markdown labels/headers that small models echo as templates.
+
+    Removes ``**Label :**`` patterns (converts to plain text), ``#`` headers,
+    and bullet-list markers — keeps the underlying content intact.
+    """
+    if not text:
+        return text
+    text = _HEADER_RE.sub("", text)
+    text = _BOLD_LABEL_RE.sub(r"\1. ", text)
+    text = _BULLET_RE.sub("", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
 
 
 class ContextBuilder:
@@ -93,9 +129,10 @@ class ContextBuilder:
                 })
 
         # 4. Recent conversation history
-        # Take last N messages (user and assistant only, skip system messages)
+        # Take last N messages (user and assistant only, skip system messages and UI metadata)
         recent_history = [
-            msg for msg in conversation_history
+            {"role": msg["role"], "content": msg.get("content", "")}
+            for msg in conversation_history
             if msg.get("role") in ["user", "assistant"]
         ][-max_history:]
 
@@ -154,13 +191,25 @@ class ContextBuilder:
         )
 
         # 2. Build messages in proper order
+        # Merge system_prompt + author's note + scenario into ONE system message
+        # without bracketed labels — small/medium models echo bracketed headers
+        # back as if they were templates.
         messages = []
 
-        # System prompt with language instruction
-        if persona.system_prompt and persona.system_prompt.strip():
-            system_content = persona.system_prompt.strip()
+        system_parts = []
 
-            # Add language instruction if specified
+        if persona.system_prompt and persona.system_prompt.strip():
+            system_parts.append(_clean_persona_text(persona.system_prompt))
+
+        if persona.authors_note and persona.authors_note.strip():
+            system_parts.append(_clean_persona_text(persona.authors_note))
+
+        if is_first_message and persona.scenario and persona.scenario.strip():
+            system_parts.append(_clean_persona_text(persona.scenario))
+
+        if system_parts:
+            system_content = _BEHAVIOR_WRAPPER + "\n\n".join(system_parts)
+
             lang_instruction = ContextBuilder.build_language_instruction(
                 persona.language,
                 user_language_preference
@@ -173,14 +222,9 @@ class ContextBuilder:
                 "content": system_content
             })
 
-        # Author's Note (if present)
-        if persona.authors_note and persona.authors_note.strip():
-            messages.append({
-                "role": "system",
-                "content": f"[Author's Note]\n{persona.authors_note.strip()}"
-            })
-
-        # LOREBOOK INJECTION (NEW!)
+        # Lorebook stays a separate system message — its content is dynamic
+        # (matched per turn) and labelled context the model should treat as
+        # reference material, not character voice.
         if matched_lore:
             lore_content = "[CONTEXT - The following information may be relevant]\n\n"
             for entry in matched_lore:
@@ -191,16 +235,14 @@ class ContextBuilder:
                 "content": lore_content.strip()
             })
 
-        # Scenario (first message only)
-        if is_first_message and persona.scenario and persona.scenario.strip():
-            messages.append({
-                "role": "system",
-                "content": f"[Scenario]\n{persona.scenario.strip()}"
-            })
-
-        # Truncated conversation history
+        # Truncated conversation history (strip UI-only metadata like mood/images/audio)
+        sanitized_history = [
+            {"role": msg["role"], "content": msg.get("content", "")}
+            for msg in conversation_history
+            if msg.get("role") in ("user", "assistant", "system")
+        ]
         truncated_history = ContextBuilder.truncate_history(
-            conversation_history,
+            sanitized_history,
             max_history_tokens
         )
         messages.extend(truncated_history)

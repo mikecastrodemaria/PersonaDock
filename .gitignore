@@ -48,9 +48,11 @@ data/personas/templates/*.md
 data/exports/*
 !data/exports/.gitkeep
 logs/*.log
+logs/*.log.*
 !logs/.gitkeep
 data/user_settings.json
 data/avatars/
+data/media/
 
 # Internal planning / session docs
 ANALYSE_ET_AMELIORATIONS.md

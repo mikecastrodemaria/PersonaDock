@@ -153,7 +153,8 @@ class ConversationManager:
         self,
         conversation_id: str,
         title: Optional[str] = None,
-        archived: Optional[bool] = None
+        archived: Optional[bool] = None,
+        model_name: Optional[str] = None
     ) -> None:
         """
         Update conversation metadata
@@ -162,6 +163,7 @@ class ConversationManager:
             conversation_id: Conversation ID
             title: Optional new title
             archived: Optional archive status
+            model_name: Optional new model name
 
         Raises:
             ConversationNotFoundError: If conversation not found
@@ -179,6 +181,10 @@ class ConversationManager:
         if archived is not None:
             updates.append("archived = ?")
             params.append(1 if archived else 0)
+
+        if model_name is not None:
+            updates.append("model_name = ?")
+            params.append(model_name)
 
         if not updates:
             return  # Nothing to update
@@ -219,6 +225,13 @@ class ConversationManager:
             self.db.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
 
             self.db.commit()
+
+            # Clean up persisted media attachments (images/audio) for this conversation
+            try:
+                from core.media_manager import delete_conversation_media
+                delete_conversation_media(conversation_id)
+            except Exception:
+                pass
         except Exception as e:
             self.db.rollback()
             raise DatabaseError(f"Failed to delete conversation: {e}") from e
