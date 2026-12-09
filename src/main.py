@@ -513,7 +513,8 @@ def _render_tts_settings(settings_mgr, speech_models: list[str]) -> None:
                 voice_choices.append(current_voice)
             persona_v = (
                 persona_voice_cfg.get("server_voice")
-                or (voices[0] if voices else "défaut du serveur")
+                or tts_helpers.persona_default_server_voice(persona)
+                or "défaut du serveur"
             )
             new_voice = st.selectbox(
                 "Voix",

@@ -169,6 +169,18 @@ Voices are discovered on a best-effort basis (`/v1/audio/voices`, `/v1/voices`, 
 | [LocalAI](https://github.com/mudler/LocalAI) | depends on the backend (Piper, Pocket TTS, …) | per backend / MIT | Generic gateway, port 8080 |
 | [Voxtral TTS](https://huggingface.co/mistralai/Voxtral-4B-TTS-2603) via vLLM-Omni | 9 languages incl. French, preset voices | **CC BY-NC 4.0 (non-commercial)** | Needs a ≥16 GB GPU |
 
+**Kokoro-FastAPI without Docker (Apple Silicon)** — tested on 2026-12-09 on an M1 Max; needs [uv](https://docs.astral.sh/uv/):
+
+```bash
+git clone https://github.com/remsky/Kokoro-FastAPI.git && cd Kokoro-FastAPI
+uv venv --python 3.12
+# If the pyopenjtalk build stops on "ld: library 'c++' not found":
+export SDKROOT=$(xcrun --show-sdk-path) LIBRARY_PATH="$(xcrun --show-sdk-path)/usr/lib"
+./start-gpu_mac.sh   # installs, downloads the model (~330 MB), serves on port 8880
+```
+
+Then in PersonaDock: URL `http://127.0.0.1:8880`, model `kokoro`. A persona with no server voice of its own gets the first French voice the server lists (`ff_siwis` here). Kokoro-FastAPI applies no text normalization of its own for French, so keep **Prononciation française** on.
+
 Also checked and **not** recommended as a default: XTTS-v2 (Coqui Public Model License, non-commercial only, no maintained OpenAI-compatible server found), Chatterbox Multilingual (announced as retired and unmaintained by its authors in August 2026), `openedai-speech` (archived January 2026), and the original `rhasspy/piper` repository (archived; development moved to the GPL-3.0 `OHF-Voice/piper1-gpl`, whose own HTTP server is not OpenAI-compatible).
 
 **French pronunciation.** Before synthesis, with either engine, the text is rewritten the way it is spoken (toggle **Prononciation française**, on by default, skipped for English exchanges):

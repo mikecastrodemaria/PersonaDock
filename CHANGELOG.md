@@ -7,6 +7,16 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ---
 
+## [Non publié]
+
+#### Fixed
+- **Voix par défaut du serveur TTS** — Un persona sans « Voix serveur TTS » prenait la première voix annoncée par le serveur, anglaise sur Kokoro-FastAPI (`af_alloy`). La première voix française est désormais choisie (`ff_…`, `fm_…`, `fr_FR-…`), sauf pour un échange en anglais
+
+#### Changed
+- **README** — Installation native de Kokoro-FastAPI sur Mac Apple Silicon (sans Docker), testée le 2026-12-09
+
+---
+
 ## [1.6.0] - 2026-12-09
 
 ### 🗣️ Voix : serveur TTS externe et prononciation du français

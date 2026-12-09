@@ -19,6 +19,7 @@ from core.tts_client import (
     normalize_tts_url,
     parse_voice_list,
     resolve_voice,
+    default_server_voice,
 )
 from persona.parser import PersonaParser
 
@@ -130,6 +131,20 @@ def test_resolve_voice_per_engine():
     assert resolve_voice(ENGINE_EXTERNAL, "auto", {"voice": "alba"}, ["v1", "v2"]) == "v1"
     assert resolve_voice(ENGINE_EXTERNAL, None, {"voice": "alba"}, []) == ""
     assert resolve_voice(ENGINE_OLLAMA, "auto", None) == "default"
+
+
+def test_default_server_voice_prefers_french():
+    kokoro = ["af_alloy", "af_heart", "bm_george", "ff_siwis", "jf_alpha"]
+    assert default_server_voice(kokoro) == "ff_siwis"
+    assert default_server_voice(kokoro, prefer_french=False) == "af_alloy"
+    assert default_server_voice(["en_US-amy", "fr_FR-siwis-medium"]) == "fr_FR-siwis-medium"
+    assert default_server_voice(["alloy", "nova"]) == "alloy"  # no French voice: first one
+    assert default_server_voice(["free_voice", "french_marie"]) == "french_marie"
+    assert default_server_voice([]) == "" and default_server_voice(None) == ""
+    # Persona without a server voice: French first, unless the exchange is in English
+    assert resolve_voice(ENGINE_EXTERNAL, "auto", {}, kokoro) == "ff_siwis"
+    assert resolve_voice(ENGINE_EXTERNAL, "auto", {}, kokoro, prefer_french=False) == "af_alloy"
+    assert resolve_voice(ENGINE_EXTERNAL, "auto", {"server_voice": "bm_george"}, kokoro) == "bm_george"
 
 
 # ── HTTP behaviour against a local fake server ─────────────────────────────

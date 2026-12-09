@@ -399,7 +399,9 @@ def _render_general_tab(persona: Persona):
                 "Voix serveur TTS",
                 server_voice_options,
                 index=server_voice_options.index(current_server_voice),
-                format_func=lambda v: v or "(première voix du serveur)",
+                format_func=lambda v, _d=tts_helpers.persona_default_server_voice(persona): (
+                    v or f"(par défaut : {_d})"
+                ),
                 key=f"editor_server_voice_{pid}",
                 help="Voix utilisée avec le moteur « Serveur TTS » (noms propres à ce serveur).",
             )
@@ -470,7 +472,10 @@ def _render_general_tab(persona: Persona):
             else f"Hello, I am {persona.name}. Great to talk with you."
         )
         # The persona's own voice for the active engine (no global override)
-        test_voice = resolve_voice(engine, None, persona.voice, tts_helpers.server_voices())
+        test_voice = resolve_voice(
+            engine, None, persona.voice, tts_helpers.server_voices(),
+            prefer_french=persona.language != "en",
+        )
         with st.spinner(f"🔊 Génération d'un aperçu ({test_voice or 'voix par défaut'})..."):
             try:
                 preview_audio = tts_helpers.synthesize(

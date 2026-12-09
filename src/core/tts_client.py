@@ -212,16 +212,33 @@ class TTSClient:
         return audio
 
 
+# Voice names that announce French: Kokoro (``ff_siwis``: f = français, then
+# gender), Piper (``fr_FR-siwis-medium``), or an explicit "french"/"francais".
+_FRENCH_VOICE_RE = re.compile(r"^(?:f[fm]_|fr[_-])|fran[cç]ais|french", re.IGNORECASE)
+
+
+def default_server_voice(server_voices: Optional[List[str]], prefer_french: bool = True) -> str:
+    """Voice used when nothing is chosen: the first French-looking voice if
+    any (a server's first voice is often English), else the first one."""
+    voices = list(server_voices or [])
+    if prefer_french:
+        for name in voices:
+            if _FRENCH_VOICE_RE.search(name):
+                return name
+    return voices[0] if voices else ""
+
+
 def resolve_voice(
     engine: str,
     global_voice: Optional[str],
     persona_voice: Optional[Dict],
     server_voices: Optional[List[str]] = None,
+    prefer_french: bool = True,
 ) -> str:
     """Pick the voice for one synthesis.
 
     Order: global override (unless ``auto``) → persona voice for the active
-    engine → first known server voice (external) or ``default`` (Ollama).
+    engine → default server voice, French first (external) or ``default`` (Ollama).
     Ollama and external servers use different voice names, so each persona
     keeps one voice per engine (``voice`` / ``server_voice``).
     """
@@ -232,5 +249,5 @@ def resolve_voice(
         chosen = str(cfg.get("server_voice") or "").strip()
         if chosen:
             return chosen
-        return server_voices[0] if server_voices else ""
+        return default_server_voice(server_voices, prefer_french)
     return cfg.get("voice") or "default"

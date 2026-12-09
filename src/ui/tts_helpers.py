@@ -17,6 +17,7 @@ from core.tts_client import (
     DEFAULT_TTS_SERVER_MODEL,
     TTSClient,
     TTSServerError,
+    default_server_voice,
     normalize_tts_url,
     parse_voice_list,
     resolve_voice,
@@ -126,18 +127,27 @@ def resolve_tts_voice(persona) -> str:
     persona_voice = getattr(persona, "voice", None) if persona else None
     if engine == ENGINE_EXTERNAL:
         return resolve_voice(
-            engine, _setting("tts_server_voice", "auto"), persona_voice, server_voices()
+            engine, _setting("tts_server_voice", "auto"), persona_voice, server_voices(),
+            prefer_french=_speaks_french(persona),
         )
     return resolve_voice(engine, _setting("tts_voice", "auto"), persona_voice)
 
 
-def should_normalize_french(persona) -> bool:
-    """French normalization applies unless disabled or the exchange is in English."""
-    if not bool(_setting("tts_normalize_fr", True)):
-        return False
+def _speaks_french(persona) -> bool:
+    """False only when the exchange is explicitly in English."""
     if _setting("communication_language", "auto") == "en":
         return False
     return getattr(persona, "language", "auto") != "en"
+
+
+def persona_default_server_voice(persona) -> str:
+    """Server voice a persona falls back to when it has none of its own."""
+    return default_server_voice(server_voices(), prefer_french=_speaks_french(persona))
+
+
+def should_normalize_french(persona) -> bool:
+    """French normalization applies unless disabled or the exchange is in English."""
+    return bool(_setting("tts_normalize_fr", True)) and _speaks_french(persona)
 
 
 def pronunciation_lexicon(persona) -> Dict[str, str]:
