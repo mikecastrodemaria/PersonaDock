@@ -103,8 +103,9 @@ MOOD_DISPLAY_NAMES = {
 
 # App
 APP_TITLE = "PersonaDock"
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.4.0"
 PAGE_ICON = "🎭"
+DEFAULT_PERSONA_ID = "camille_moreau_001"
 
 # Ensure directories exist
 def ensure_data_dirs():

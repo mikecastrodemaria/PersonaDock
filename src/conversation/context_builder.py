@@ -153,7 +153,8 @@ class ContextBuilder:
         user_message: str,
         is_first_message: bool = False,
         max_history_tokens: int = 8000,
-        user_language_preference: str = 'auto'
+        user_language_preference: str = 'auto',
+        conversation_summary: str | None = None,
     ) -> Tuple[List[Dict[str, str]], List[Dict]]:
         """
         Build messages WITH lorebook injection (Milestone 4)
@@ -235,6 +236,20 @@ class ContextBuilder:
                 "content": lore_content.strip()
             })
 
+        # Compressed long-term memory of earlier turns (when available)
+        if conversation_summary and conversation_summary.strip():
+            messages.append({
+                "role": "system",
+                "content": (
+                    "[MÉMOIRE DES ÉCHANGES PRÉCÉDENTS - Résumé factuel à garder en tête]\n"
+                    f"{conversation_summary.strip()}"
+                ),
+            })
+
+        # Compute remaining token budget for recent history after system/lore/summary
+        fixed_tokens = ContextBuilder.estimate_token_count(messages) + (len(user_message) // 4)
+        remaining_history_budget = max(256, max_history_tokens - fixed_tokens)
+
         # Truncated conversation history (strip UI-only metadata like mood/images/audio)
         sanitized_history = [
             {"role": msg["role"], "content": msg.get("content", "")}
@@ -243,7 +258,7 @@ class ContextBuilder:
         ]
         truncated_history = ContextBuilder.truncate_history(
             sanitized_history,
-            max_history_tokens
+            remaining_history_budget,
         )
         messages.extend(truncated_history)
 

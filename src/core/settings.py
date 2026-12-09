@@ -103,6 +103,7 @@ class SettingsManager:
 DEFAULT_SETTINGS = {
     'selected_persona_id': None,
     'selected_model': None,
+    'ollama_base_url': None,  # None = use config.OLLAMA_BASE_URL (.env / localhost)
     'streaming_enabled': True,
     'auto_test_connection': True,  # Auto-test Ollama on startup
     'communication_language': 'auto',  # 'auto', 'en', 'fr', 'bilingual'
@@ -114,5 +115,9 @@ DEFAULT_SETTINGS = {
     'tts_skip_actions': True,
     'stt_enabled': True,
     'stt_model': None,  # None = auto-pick active or first audio-capable model
+    'fluid_voice_mode': False,  # Auto-send voice dialogue (no Send button)
+    'memory_compression_enabled': True,  # Compress older exchanges into rolling memory
+    'max_context_tokens': 3000,  # Token budget for prompt + summary + recent history
+    'recent_exchanges_keep': 6,  # Number of recent exchanges kept verbatim (x2 messages)
     'last_updated': None
 }

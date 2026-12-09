@@ -7,6 +7,30 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ---
 
+## [1.4.0] - 2026-12-08
+
+### 👁️🎙️ Vision Native, Synthèse Vocale Ollama Omni, Mode Dialogue Fluide & Démo Streamlit Cloud
+
+#### Added
+- **Détection dynamique des capacités Ollama** (`src/core/ollama_client.py`) — Lecture directe de `capabilities` depuis `/api/tags` et `/api/show` (avec cache et fallback) ; badges visuels (`👁️ Vision`, `🎙️ Audio`, `🔊 Voix`, `🧠 Thinking`) et icônes dans le sélecteur de modèle
+- **Gestionnaire média persistant** (`src/core/media_manager.py`) — Stockage des photos et clips audio dans `data/media/{conversation_id}/`, orientation EXIF, redimensionnement auto 1024px, nettoyage automatique à la suppression de conversation
+- **Synthèse vocale locale (TTS)** via `/v1/audio/speech` (ex. `lfm3-omni:latest`) — Découverte automatique des voix (`/api/show`), réparation d'en-tête WAV streaming (`fix_wav_header`), filtrage optionnel des didascalies `*actions*`, lecture auto, réécoute et bouton **🔊 Écouter** à la demande
+- **Mode hybride TTS (découplé)** — Possibilité de discuter avec n'importe quel LLM (texte/vision) tout en déléguant la voix à un modèle vocal Ollama dédié
+- **Entrée micro locale (STT)** via `/v1/audio/transcriptions` — Bouton micro natif dans `st.chat_input`
+- **Mode Dialogue Fluide** (`fluid_voice_mode`) — Enregistrement via `st.audio_input` (16 kHz) avec envoi, réponse et lecture vocale automatiques dès l'arrêt du micro (sans cliquer sur Envoyer)
+- **Profil vocal par persona** (`src/persona/models.py`, `parser.py`, `ui/persona_editor.py`) — Choix de voix, filtrage `*actions*` et bouton **▶️ Tester** dans l'éditeur de persona
+- **Avatars vivants contextualisés (tous les modes)** — Respiration subtile + halo ambiant adapté à l'humeur détectée + pulsation vocale et bascule d'avatar en direct aussi bien en **Mode Conversation** qu'en **Mode Normal** (compatible avec de futurs GIF animés en boucle)
+- **Mémoire évolutive & compression d'historique** (`src/conversation/memory_manager.py`) — Fenêtre récente verbatim réglable + résumé glissant automatique des anciens échanges (via Ollama avec fallback extractif instantané), budget tokens configurable (`1024–12288`), persistance SQLite dans `options_json`, affichage et bouton **🗜️ Compresser maintenant** dans *Active Configuration*
+- **Mode Démo interactif & compatibilité Streamlit Cloud** (`src/core/demo_responder.py`) — Sélection automatique de **Camille Moreau** par défaut (avec les 24 portraits de Camille Moreau et NEXUS-7 inclus dans le repo), URL Ollama configurable dans la sidebar, et réponses démo déclenchant humeurs et lorebook quand Ollama est hors-ligne
+
+#### Changed
+- **Vision intégrée à `st.chat_input`** — Remplace le `st.file_uploader` séparé ; reset automatique après envoi, support de l'envoi d'images sans texte, affichage et zoom côté utilisateur en mode normal et en Mode Conversation
+- **Stop token dynamique** — Remplace `"\nMike:"` codé en dur par le nom de profil configuré (`user_name`)
+- **Nettoyage du contexte Ollama** (`src/conversation/context_builder.py`) — Suppression des champs UI (`mood`, `images`, `audio`) avant envoi à `/api/chat`
+- **`requirements.txt`** — Ajout de `Pillow>=10.0.0` et `streamlit>=1.43.0` pour le déploiement Streamlit Community Cloud
+
+---
+
 ## [1.3.1] - 2026-03-31
 
 ### 🔧 Logging + Config externalisée

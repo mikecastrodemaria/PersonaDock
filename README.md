@@ -3,9 +3,9 @@
 > 🎭 Local Ollama chat interface for advanced roleplay with personas, lorebook and vision support
 
 [![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![Streamlit](https://img.shields.io/badge/Streamlit-1.30+-red.svg)](https://streamlit.io)
+[![Streamlit](https://img.shields.io/badge/Streamlit-1.43+-red.svg)](https://streamlit.io)
 [![Ollama](https://img.shields.io/badge/Ollama-Local-green.svg)](https://ollama.ai)
-[![Version](https://img.shields.io/badge/Version-1.3.1-success.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.4.0-success.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey.svg)](LICENSE)
 
 ## 🎯 What is PersonaDock?
@@ -18,8 +18,11 @@ PersonaDock is a Streamlit-based chat application that connects to a local Ollam
 - 💾 **Full persistence** — SQLite + auto-save settings
 - 📤 **Import/Export** — Personas as JSON/YAML
 - 🌍 **Multilingual** — French, English, Bilingual
-- 📷 **Vision support** — Image upload for compatible models
-- 🖼️ **Emotional avatars** — 24 moods auto-detected, avatar changes per message
+- 📷 **Vision support** — Dynamic Ollama capability detection (`/api/tags` & `/api/show`) + native photo attachment in chat bar
+- 🎙️ **Voice & Omni Audio** — Local TTS (`/v1/audio/speech`), mic STT (`/v1/audio/transcriptions`), per-persona voices, and hands-free Fluid Voice Mode (e.g. `lfm3-omni`)
+- 🖼️ **Living emotional avatars** — 24 moods auto-detected, live swap + contextual breathing/aura animations in both Normal & Conversation modes, animated GIF ready
+- 🧠 **Evolutionary memory compression** — Configurable token budget + sliding recent window + automatic rolling summary of older turns
+- 🎭 **Streamlit Cloud Demo Mode** — Works out-of-the-box online with default example personas (Camille Moreau & NEXUS-7) + configurable Ollama URL
 - 💬 **Conversation Mode** — Face-to-face view with exchange-by-exchange navigation
 - 🌊 **Progressive streaming** — Token-by-token responses, stoppable
 - 🐛 **Logging** — Daily rotation, debug panel in the UI
@@ -127,11 +130,17 @@ The app opens automatically at `http://localhost:8501`
 - **Global user override** — force a language across all personas
 - **Hierarchy** — User Setting > Persona Language > Auto
 
-### 📷 Vision / Multimodal
-- **Auto-detection** of vision models (LLaVA, BakLLaVA, etc.)
-- **Image upload** PNG/JPG/JPEG (multiple supported)
-- **Automatic base64 encoding** for Ollama
-- **Inline display** of images in chat history
+### 📷 Vision, Voice & Omni Audio (Ollama)
+- **Dynamic capability detection** via Ollama `/api/tags` & `/api/show` (`vision`, `audio`, `speech`, `thinking`, `tools`) with sidebar badges
+- **Native chat photo upload** inside `st.chat_input` (EXIF-corrected, auto-resized to 1024px, persisted per conversation, zoomable in Normal & Conversation Mode)
+- **Local Text-to-Speech (TTS)** via `/v1/audio/speech` (e.g., `lfm3-omni`) with automatic voice discovery, optional `*action*` filtering, autoplay, on-demand listen, and decoupled mode (use any LLM + dedicated Ollama speech model)
+- **Local Speech-to-Text (STT)** via `/v1/audio/transcriptions` + **Fluid Voice Mode** (hands-free auto-send when recording stops)
+
+### ☁️ Streamlit Community Cloud Deployment
+PersonaDock runs out-of-the-box on [Streamlit Community Cloud](https://share.streamlit.io):
+1. Point Streamlit Cloud to `mikecastrodemaria/PersonaDock` with main file **`src/main.py`**.
+2. Visitors immediately land in **Interactive Demo Mode** with **Camille Moreau** (default) and **NEXUS-7** (both shipped with their 24 mood portraits).
+3. Users can also connect their own local Ollama instance from the sidebar **URL Ollama** field (e.g. via `cloudflared tunnel --url http://localhost:11434`).
 
 ### 🌊 Progressive Streaming
 - **Token-by-token** display with cursor effect

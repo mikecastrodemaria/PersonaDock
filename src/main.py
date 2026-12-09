@@ -16,6 +16,7 @@ from config import (
     APP_TITLE,
     APP_VERSION,
     PAGE_ICON,
+    DEFAULT_PERSONA_ID,
     OLLAMA_BASE_URL,
     PERSONAS_DIR,
     DB_PATH,
@@ -44,6 +45,7 @@ from core.ollama_client import OllamaClient
 from core.database import Database
 from core.settings import SettingsManager
 from core.media_manager import save_chat_image, save_chat_audio, resolve_media_path
+from core.demo_responder import DemoResponder, get_welcome_message
 from core.exceptions import (
     OllamaConnectionError,
     OllamaAPIError,
@@ -54,6 +56,13 @@ from persona.manager import PersonaManager
 from persona.models import Persona
 from conversation.manager import ConversationManager
 from conversation.context_builder import ContextBuilder
+from conversation.memory_manager import (
+    get_memory_state,
+    set_memory_state,
+    get_inference_only_options,
+    compress_history,
+    select_recent_window,
+)
 from ui.persona_editor import render_persona_editor
 from ui.emotion_manager import get_avatar_path
 
@@ -145,14 +154,55 @@ button[aria-label="Fullscreen"] {
     cursor: default !important;
     pointer-events: none !important;
 }
-/* Mood avatar load animation */
+/* Mood avatar load + living idle/contextual animations */
 @keyframes moodReveal {
     0%   { opacity: 0; transform: scale(0.88); filter: blur(4px); }
     60%  { opacity: 1; filter: blur(0px); }
     100% { opacity: 1; transform: scale(1); filter: blur(0px); }
 }
+@keyframes avatarBreathe {
+    0%, 100% { transform: scale(1) translateY(0px); }
+    50%      { transform: scale(1.018) translateY(-1.5px); }
+}
+@keyframes avatarPulse {
+    0%, 100% { transform: scale(1); }
+    50%      { transform: scale(1.028); }
+}
 [data-testid="stImage"] img {
     animation: moodReveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+    border-radius: 10px;
+}
+/* Contextualized persona avatars: mood-tinted ambient aura on all, living motion on active */
+[class*="st-key-persona_av_"] [data-testid="stImage"] img {
+    transition: box-shadow 0.45s ease;
+}
+[class*="st-key-persona_av_live_"] [data-testid="stImage"] img {
+    animation:
+        moodReveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) both,
+        avatarBreathe 4.8s ease-in-out 0.5s infinite;
+}
+[class*="st-key-persona_av_"][class*="_warm_"] [data-testid="stImage"] img {
+    box-shadow: 0 0 18px rgba(255, 184, 77, 0.32);
+}
+[class*="st-key-persona_av_"][class*="_cool_"] [data-testid="stImage"] img {
+    box-shadow: 0 0 18px rgba(74, 158, 255, 0.35);
+}
+[class*="st-key-persona_av_"][class*="_intense_"] [data-testid="stImage"] img {
+    box-shadow: 0 0 20px rgba(255, 92, 92, 0.42);
+}
+[class*="st-key-persona_av_live_"][class*="_intense_"] [data-testid="stImage"] img {
+    animation:
+        moodReveal 0.35s cubic-bezier(0.22, 1, 0.36, 1) both,
+        avatarPulse 2.4s ease-in-out 0.4s infinite;
+}
+[class*="st-key-persona_av_"][class*="_calm_"] [data-testid="stImage"] img {
+    box-shadow: 0 0 16px rgba(140, 160, 220, 0.25);
+}
+[class*="st-key-persona_av_"][class*="_speaking"] [data-testid="stImage"] img {
+    box-shadow: 0 0 24px rgba(74, 195, 255, 0.65);
+    animation:
+        moodReveal 0.35s cubic-bezier(0.22, 1, 0.36, 1) both,
+        avatarPulse 1.6s ease-in-out 0.35s infinite;
 }
 /* Re-enable fullscreen zoom and clean rendering on shared chat photos */
 [class*="st-key-chat_photos"] [data-testid="stImage"] button,
@@ -165,6 +215,7 @@ button[aria-label="Fullscreen"] {
     cursor: zoom-in !important;
     pointer-events: auto !important;
     animation: none !important;
+    box-shadow: none !important;
     border-radius: 8px;
 }
 </style>
@@ -343,6 +394,95 @@ def _synthesize_and_save_audio(
     return rel_path
 
 
+def _mood_aura_group(mood: str | None) -> str:
+    """Map a detected mood to a subtle visual aura group for contextual avatar life."""
+    if mood in ("enthousiaste", "chaleureux", "amical", "taquin", "creatif"):
+        return "warm"
+    if mood in ("analytique", "concentre", "curieux", "determine", "assertif", "protecteur"):
+        return "cool"
+    if mood in ("en_colere", "irrite", "anxieux", "mefiant"):
+        return "intense"
+    return "calm"
+
+
+def _render_living_avatar(
+    avatar_path: str | None,
+    mood: str | None,
+    key_suffix: str,
+    width: int = 150,
+    speaking: bool = False,
+    living: bool = True,
+) -> None:
+    """Render a persona avatar with contextualized mood aura and optional living motion."""
+    if not avatar_path:
+        return
+    group = _mood_aura_group(mood)
+    mode_tag = "live" if living else "static"
+    state = "_speaking" if speaking else ""
+    with st.container(key=f"persona_av_{mode_tag}_{group}_{key_suffix}{state}"):
+        st.image(avatar_path, width=width)
+
+
+def _on_fluid_toggle_change(source_key: str) -> None:
+    """Sync both Fluid Voice Mode toggles and auto-enable TTS/STT safely via callback."""
+    enabled = bool(st.session_state.get(source_key, False))
+    settings_mgr = st.session_state.settings_manager
+    settings_mgr.set("fluid_voice_mode", enabled)
+    st.session_state["sidebar_fluid_voice_mode"] = enabled
+    st.session_state["settings_fluid_voice_mode"] = enabled
+    if enabled:
+        settings_mgr.set("tts_enabled", True)
+        settings_mgr.set("tts_autoplay", True)
+        settings_mgr.set("stt_enabled", True)
+        st.session_state["sidebar_tts_enabled"] = True
+        st.session_state["sidebar_tts_autoplay"] = True
+        st.session_state["sidebar_stt_enabled"] = True
+    settings_mgr.save()
+
+
+def _on_tts_toggle_change() -> None:
+    """Persist TTS toggle cleanly via callback."""
+    enabled = bool(st.session_state.get("sidebar_tts_enabled", False))
+    settings_mgr = st.session_state.settings_manager
+    settings_mgr.set("tts_enabled", enabled)
+    if not enabled and settings_mgr.get("fluid_voice_mode", False):
+        settings_mgr.set("fluid_voice_mode", False)
+        st.session_state["sidebar_fluid_voice_mode"] = False
+        st.session_state["settings_fluid_voice_mode"] = False
+    settings_mgr.save()
+
+
+def _on_stt_toggle_change() -> None:
+    """Persist STT toggle cleanly via callback."""
+    enabled = bool(st.session_state.get("sidebar_stt_enabled", True))
+    settings_mgr = st.session_state.settings_manager
+    settings_mgr.set("stt_enabled", enabled)
+    if not enabled and settings_mgr.get("fluid_voice_mode", False):
+        settings_mgr.set("fluid_voice_mode", False)
+        st.session_state["sidebar_fluid_voice_mode"] = False
+        st.session_state["settings_fluid_voice_mode"] = False
+    settings_mgr.save()
+
+
+def _on_fluid_audio_captured(mic_key: str) -> None:
+    """Capture recorded bytes from st.audio_input and reset widget key for next turn."""
+    rec = st.session_state.get(mic_key)
+    if rec is None:
+        return
+    try:
+        if hasattr(rec, "seek"):
+            rec.seek(0)
+        raw = rec.read()
+        if raw:
+            st.session_state["_pending_fluid_audio"] = {
+                "bytes": raw,
+                "name": getattr(rec, "name", "recording.wav") or "recording.wav",
+            }
+            st.session_state.fluid_mic_counter = st.session_state.get("fluid_mic_counter", 0) + 1
+    except Exception as e:
+        _log.warning(f"Failed to capture fluid audio: {e}")
+
+
 def _render_message_audio(audio_rel_path: str | None, autoplay: bool = False) -> None:
     """Render an audio player if a persisted audio file exists."""
     if not audio_rel_path:
@@ -387,8 +527,13 @@ def _render_message_images(images: list[str] | None, key_suffix: str) -> None:
 
 def init_session_state():
     """Initialize Streamlit session state"""
+    # Initialize settings manager first so saved Ollama endpoint is available
+    if "settings_manager" not in st.session_state:
+        st.session_state.settings_manager = SettingsManager(SETTINGS_PATH)
+
     if "ollama_client" not in st.session_state:
-        st.session_state.ollama_client = OllamaClient(OLLAMA_BASE_URL)
+        saved_url = st.session_state.settings_manager.get("ollama_base_url") or OLLAMA_BASE_URL
+        st.session_state.ollama_client = OllamaClient(saved_url)
 
     if "persona_manager" not in st.session_state:
         st.session_state.persona_manager = PersonaManager(PERSONAS_DIR)
@@ -400,10 +545,6 @@ def init_session_state():
 
     if "conversation_manager" not in st.session_state:
         st.session_state.conversation_manager = ConversationManager(st.session_state.database)
-
-    # Initialize settings manager
-    if "settings_manager" not in st.session_state:
-        st.session_state.settings_manager = SettingsManager(SETTINGS_PATH)
 
     if "messages" not in st.session_state:
         st.session_state.messages = []
@@ -451,11 +592,56 @@ def init_session_state():
     if "conv_mode_index" not in st.session_state:
         st.session_state.conv_mode_index = 0
 
+    # Fluid voice dialogue counter (resets st.audio_input after each voice turn)
+    if "fluid_mic_counter" not in st.session_state:
+        st.session_state.fluid_mic_counter = 0
 
     # Load saved settings on first run
     if "settings_loaded" not in st.session_state:
         load_saved_settings()
         st.session_state.settings_loaded = True
+
+
+def _ensure_starter_conversation(persona: Persona) -> None:
+    """Create (or load) a starter conversation for first-time / Demo Mode visits."""
+    convs = st.session_state.available_conversations
+    if convs:
+        if not st.session_state.current_conversation:
+            conv = convs[0]
+            st.session_state.current_conversation = conv
+            messages = st.session_state.conversation_manager.get_messages(conv.id)
+            st.session_state.messages = []
+            for msg in messages:
+                entry = {"id": msg.id, "role": msg.role, "content": msg.content}
+                meta = (msg.metadata or {}) if hasattr(msg, "metadata") else {}
+                for k in ("mood", "images", "audio"):
+                    if meta.get(k):
+                        entry[k] = meta[k]
+                st.session_state.messages.append(entry)
+        return
+
+    model_name = st.session_state.selected_model or "demo"
+    conv = st.session_state.conversation_manager.create_conversation(
+        persona_id=persona.id,
+        model_name=model_name,
+        title=f"Découverte — {persona.name}",
+        options=persona.get_inference_options(),
+    )
+    mood, welcome_text = get_welcome_message(persona)
+    saved_msg = st.session_state.conversation_manager.add_message(
+        conversation_id=conv.id,
+        role="assistant",
+        content=welcome_text,
+        metadata={"mood": mood} if mood else None,
+    )
+    st.session_state.current_conversation = conv
+    st.session_state.messages = [{
+        "id": saved_msg.id,
+        "role": "assistant",
+        "content": welcome_text,
+        "mood": mood,
+    }]
+    load_conversations_for_persona(persona.id)
 
 
 def load_saved_settings():
@@ -475,25 +661,40 @@ def load_saved_settings():
             except Exception:
                 pass  # Silent fail, user can manually refresh
 
-    # Load saved model
+    # Load saved model (fallback to first available model if connected)
     saved_model = settings.get('selected_model')
-    if saved_model:
+    installed_names = [m["name"] for m in st.session_state.available_models]
+    if saved_model and (not installed_names or saved_model in installed_names):
         st.session_state.selected_model = saved_model
+    elif installed_names:
+        st.session_state.selected_model = installed_names[0]
 
-    # Load personas
+    # Load personas (auto-select DEFAULT_PERSONA_ID on fresh start / Streamlit Cloud)
     try:
         personas = st.session_state.persona_manager.list_personas(include_cache=False)
         st.session_state.available_personas = personas
 
-        # Load saved persona by ID
-        saved_persona_id = settings.get('selected_persona_id')
-        if saved_persona_id and personas:
-            for persona in personas:
-                if persona.id == saved_persona_id:
-                    st.session_state.selected_persona = persona
-                    # Load conversations for this persona
-                    load_conversations_for_persona(persona.id)
+        if personas:
+            saved_persona_id = settings.get('selected_persona_id')
+            target_persona = None
+            for candidate_id in (saved_persona_id, DEFAULT_PERSONA_ID):
+                if not candidate_id:
+                    continue
+                for persona in personas:
+                    if persona.id == candidate_id:
+                        target_persona = persona
+                        break
+                if target_persona:
                     break
+            if target_persona is None:
+                target_persona = personas[0]
+
+            st.session_state.selected_persona = target_persona
+            load_conversations_for_persona(target_persona.id)
+
+            # On fresh start or Demo Mode, open directly into a ready conversation
+            if not st.session_state.available_conversations or not st.session_state.ollama_connected:
+                _ensure_starter_conversation(target_persona)
     except Exception:
         pass  # Silent fail, user can manually refresh
 
@@ -567,7 +768,11 @@ def render_sidebar():
             if st.session_state.selected_persona != new_persona:
                 st.session_state.selected_persona = new_persona
                 st.session_state.current_mood = None
+                st.session_state.current_conversation = None
+                st.session_state.messages = []
                 load_conversations_for_persona(new_persona.id)
+                if not st.session_state.ollama_connected:
+                    _ensure_starter_conversation(new_persona)
                 _log.info(f"Persona selected: {new_persona.id}")
                 save_settings()  # Save selected persona
 
@@ -613,7 +818,9 @@ def render_sidebar():
 
         # New conversation button
         if st.button("➕ New Conversation", use_container_width=True):
-            if st.session_state.selected_persona and st.session_state.selected_model:
+            if st.session_state.selected_persona and (
+                st.session_state.selected_model or not st.session_state.ollama_connected
+            ):
                 create_new_conversation()
             else:
                 st.error("Select persona and model first!")
@@ -712,23 +919,54 @@ def render_sidebar():
         # === OLLAMA CONNECTION ===
         st.header("🔌 Ollama")
 
-        if st.button("Test Connection", use_container_width=True):
-            with st.spinner("Testing..."):
+        current_endpoint = st.session_state.ollama_client.base_url
+        new_endpoint = st.text_input(
+            "URL Ollama",
+            value=current_endpoint,
+            key="sidebar_ollama_url",
+            placeholder="http://127.0.0.1:11434",
+            help="Adresse de ton serveur Ollama local (ou tunnel distant ex. Cloudflare / ngrok).",
+        ).strip().rstrip("/")
+
+        if new_endpoint and new_endpoint != current_endpoint:
+            st.session_state.ollama_client.base_url = new_endpoint
+            st.session_state.ollama_client.clear_capabilities_cache()
+            st.session_state.settings_manager.set("ollama_base_url", new_endpoint)
+            st.session_state.settings_manager.save()
+
+        if st.button("🔌 Connecter / Tester", use_container_width=True):
+            with st.spinner("Connexion à Ollama..."):
+                st.session_state.ollama_client.clear_capabilities_cache()
                 connected = st.session_state.ollama_client.test_connection()
                 st.session_state.ollama_connected = connected
 
                 if connected:
+                    try:
+                        models = st.session_state.ollama_client.list_models()
+                        st.session_state.available_models = models
+                        if models and not st.session_state.selected_model:
+                            st.session_state.selected_model = models[0]["name"]
+                    except Exception:
+                        pass
                     st.success("✅ Connected")
                     _log.info("Ollama connection successful")
+                    st.rerun()
                 else:
-                    st.error("❌ Not connected")
+                    st.warning("Ollama inaccessible — Mode Démo actif")
                     _log.warning("Ollama connection failed")
 
         # Connection status
         if st.session_state.ollama_connected:
             st.success("● Connected")
         else:
-            st.warning("● Not connected")
+            st.info("🎭 Mode Démo (Ollama hors-ligne)")
+            with st.expander("💡 Utiliser ton Ollama local", expanded=False):
+                st.caption(
+                    "**En local :** lance `ollama serve` puis `./start.sh`.\n\n"
+                    "**Depuis Streamlit Cloud :** expose ton Ollama local via "
+                    "Cloudflare Tunnel (`cloudflared tunnel --url http://localhost:11434`) "
+                    "et colle l'URL ci-dessus."
+                )
 
         st.divider()
 
@@ -755,13 +993,16 @@ def render_sidebar():
             if st.session_state.selected_model in model_names:
                 current_index = model_names.index(st.session_state.selected_model)
 
+            model_labels = {
+                name: OllamaClient.format_model_label(name, _get_model_capabilities(name))
+                for name in model_names
+            }
+
             new_model = st.selectbox(
                 "Select Model",
                 model_names,
                 index=current_index,
-                format_func=lambda name: OllamaClient.format_model_label(
-                    name, _get_model_capabilities(name)
-                ),
+                format_func=lambda name, _labels=model_labels: _labels.get(name, name),
             )
 
             # Save if model changed
@@ -795,16 +1036,14 @@ def render_sidebar():
                 tts_enabled = bool(settings_mgr.get("tts_enabled", False))
                 with st.expander("🎙️ Voix & Audio", expanded=tts_enabled):
                     if speech_models:
+                        if "sidebar_tts_enabled" not in st.session_state:
+                            st.session_state["sidebar_tts_enabled"] = tts_enabled
                         new_tts_enabled = st.toggle(
                             "🔊 Synthèse vocale (TTS)",
-                            value=tts_enabled,
                             key="sidebar_tts_enabled",
+                            on_change=_on_tts_toggle_change,
                             help="Fait parler le persona via un modèle Ollama vocal (ex. lfm3-omni).",
                         )
-                        if new_tts_enabled != tts_enabled:
-                            settings_mgr.set("tts_enabled", new_tts_enabled)
-                            settings_mgr.save()
-                            st.rerun()
 
                         if new_tts_enabled:
                             saved_tts_model = settings_mgr.get("tts_model")
@@ -843,11 +1082,15 @@ def render_sidebar():
                                 and isinstance(st.session_state.selected_persona.voice, dict)
                                 else "default"
                             )
+                            voice_labels = {
+                                v: (f"🎭 Persona ({persona_v})" if v == "auto" else v)
+                                for v in voice_choices
+                            }
                             new_voice = st.selectbox(
                                 "Voix",
                                 options=voice_choices,
                                 index=voice_choices.index(current_voice),
-                                format_func=lambda v: f"🎭 Persona ({persona_v})" if v == "auto" else v,
+                                format_func=lambda v, _vl=voice_labels: _vl.get(v, v),
                                 key="sidebar_tts_voice",
                             )
                             if new_voice != current_voice:
@@ -855,9 +1098,10 @@ def render_sidebar():
                                 settings_mgr.save()
 
                             curr_autoplay = bool(settings_mgr.get("tts_autoplay", True))
+                            if "sidebar_tts_autoplay" not in st.session_state:
+                                st.session_state["sidebar_tts_autoplay"] = curr_autoplay
                             new_autoplay = st.toggle(
                                 "Lecture automatique",
-                                value=curr_autoplay,
                                 key="sidebar_tts_autoplay",
                             )
                             if new_autoplay != curr_autoplay:
@@ -879,16 +1123,14 @@ def render_sidebar():
                         if speech_models:
                             st.divider()
                         curr_stt = bool(settings_mgr.get("stt_enabled", True))
+                        if "sidebar_stt_enabled" not in st.session_state:
+                            st.session_state["sidebar_stt_enabled"] = curr_stt
                         new_stt = st.toggle(
                             "🎙️ Micro dans le chat",
-                            value=curr_stt,
                             key="sidebar_stt_enabled",
+                            on_change=_on_stt_toggle_change,
                             help="Active le bouton micro dans la barre de saisie (transcription locale via Ollama).",
                         )
-                        if new_stt != curr_stt:
-                            settings_mgr.set("stt_enabled", new_stt)
-                            settings_mgr.save()
-                            st.rerun()
 
                         if new_stt and len(audio_models) > 1:
                             saved_stt_model = settings_mgr.get("stt_model")
@@ -913,6 +1155,20 @@ def render_sidebar():
                             if new_stt_model != saved_stt_model:
                                 settings_mgr.set("stt_model", new_stt_model)
                                 settings_mgr.save()
+
+                        # Fluid voice dialogue toggle (auto-send on stop, no Send button)
+                        if speech_models and audio_models:
+                            st.divider()
+                            curr_fluid = bool(settings_mgr.get("fluid_voice_mode", False))
+                            if "sidebar_fluid_voice_mode" not in st.session_state:
+                                st.session_state["sidebar_fluid_voice_mode"] = curr_fluid
+                            st.toggle(
+                                "🗣️ Mode Dialogue Fluide",
+                                key="sidebar_fluid_voice_mode",
+                                on_change=_on_fluid_toggle_change,
+                                args=("sidebar_fluid_voice_mode",),
+                                help="Parle et arrête l'enregistrement : envoi, réponse et voix automatiques sans cliquer sur Envoyer.",
+                            )
 
         st.divider()
 
@@ -1042,6 +1298,59 @@ def render_sidebar():
                 st.session_state.settings_manager.save()
                 st.rerun()
 
+            fluid_mode = bool(st.session_state.settings_manager.get('fluid_voice_mode', False))
+            if "settings_fluid_voice_mode" not in st.session_state:
+                st.session_state["settings_fluid_voice_mode"] = fluid_mode
+            st.toggle(
+                "🗣️ Mode Dialogue Fluide (vocal auto)",
+                key="settings_fluid_voice_mode",
+                on_change=_on_fluid_toggle_change,
+                args=("settings_fluid_voice_mode",),
+                help="Dialogue vocal mains-libres à la ChatGPT : parle puis arrête le micro, envoi + réponse vocale automatiques (nécessite un modèle Omni/Audio Ollama).",
+            )
+
+            st.divider()
+            st.subheader("🧠 Mémoire & Contexte")
+
+            mem_comp = bool(st.session_state.settings_manager.get('memory_compression_enabled', True))
+            new_mem_comp = st.toggle(
+                "🗜️ Compression auto de l'historique",
+                value=mem_comp,
+                key="settings_memory_compression",
+                help="Condense automatiquement les anciens échanges en un résumé évolutif pour garder un contexte léger et rapide.",
+            )
+            if new_mem_comp != mem_comp:
+                st.session_state.settings_manager.set('memory_compression_enabled', new_mem_comp)
+                st.session_state.settings_manager.save()
+
+            curr_budget = int(st.session_state.settings_manager.get('max_context_tokens', 3000))
+            new_budget = st.slider(
+                "Budget contexte (tokens)",
+                min_value=1024,
+                max_value=12288,
+                value=min(max(curr_budget, 1024), 12288),
+                step=256,
+                key="settings_max_context_tokens",
+                help="Limite de tokens envoyés à Ollama (prompt + mémoire + historique récent). 2048–4096 idéal pour petits modèles rapides.",
+            )
+            if new_budget != curr_budget:
+                st.session_state.settings_manager.set('max_context_tokens', new_budget)
+                st.session_state.settings_manager.save()
+
+            curr_keep = int(st.session_state.settings_manager.get('recent_exchanges_keep', 6))
+            new_keep = st.slider(
+                "Échanges récents gardés intacts",
+                min_value=3,
+                max_value=15,
+                value=min(max(curr_keep, 3), 15),
+                step=1,
+                key="settings_recent_exchanges_keep",
+                help="Nombre de derniers échanges conservés mot pour mot avant compression dans la mémoire.",
+            )
+            if new_keep != curr_keep:
+                st.session_state.settings_manager.set('recent_exchanges_keep', new_keep)
+                st.session_state.settings_manager.save()
+
         # === LOREBOOK DEBUG ===
         if st.session_state.get('injected_lore_debug'):
             with st.expander("📚 Injected Lorebook", expanded=False):
@@ -1093,9 +1402,20 @@ def render_sidebar():
             if st.session_state.get("current_mood"):
                 st.caption(f"**Humeur courante :** {st.session_state.current_mood}")
             if st.session_state.get("messages"):
-                from conversation.context_builder import ContextBuilder
-                tc = ContextBuilder.estimate_token_count(st.session_state.messages)
-                st.caption(f"**Tokens contexte :** ~{tc}")
+                tc_raw = ContextBuilder.estimate_token_count(st.session_state.messages)
+                tc_sent = st.session_state.get("last_context_tokens")
+                max_ctx_dbg = int(st.session_state.settings_manager.get("max_context_tokens", 3000))
+                if tc_sent is not None:
+                    st.caption(f"**Contexte envoyé :** ~{tc_sent} / {max_ctx_dbg} tok (brut : ~{tc_raw})")
+                else:
+                    st.caption(f"**Tokens historique brut :** ~{tc_raw} (budget : {max_ctx_dbg})")
+                if st.session_state.get("current_conversation"):
+                    m_dbg = get_memory_state(st.session_state.current_conversation.options)
+                    if m_dbg["summary"]:
+                        st.caption(
+                            f"**Mémoire compressée :** {m_dbg['summarized_count']} msgs → "
+                            f"~{len(m_dbg['summary']) // 4} tok"
+                        )
 
         # === ACTIVE CONVERSATION CONFIG ===
         if st.session_state.current_conversation:
@@ -1148,7 +1468,7 @@ def create_new_conversation():
     """Create a new conversation"""
     try:
         persona = st.session_state.selected_persona
-        model = st.session_state.selected_model
+        model = st.session_state.selected_model or "demo"
 
         # Create conversation
         conv = st.session_state.conversation_manager.create_conversation(
@@ -1232,16 +1552,35 @@ def render_chat():
             st.markdown("<p style='margin:0;padding:0;font-size:0.9rem;opacity:0.75;'>💬 Chat</p>", unsafe_allow_html=True)
     with col2:
         if st.session_state.messages:
-            token_count = ContextBuilder.estimate_token_count(st.session_state.messages)
-            st.caption(f"~{token_count} tokens")
+            max_ctx = int(st.session_state.settings_manager.get("max_context_tokens", 3000))
+            mem_state_hdr = (
+                get_memory_state(st.session_state.current_conversation.options)
+                if st.session_state.current_conversation
+                else {"summary": "", "summarized_count": 0}
+            )
+            recent_keep_hdr = int(st.session_state.settings_manager.get("recent_exchanges_keep", 6)) * 2
+            recent_slice = select_recent_window(
+                st.session_state.messages,
+                mem_state_hdr["summarized_count"],
+                recent_keep_hdr,
+            )
+            active_tokens = (
+                ContextBuilder.estimate_token_count(recent_slice)
+                + (len(mem_state_hdr["summary"]) // 4)
+            )
+            mem_badge = " 🧠" if mem_state_hdr["summary"] else ""
+            st.caption(f"~{active_tokens} / {max_ctx} tok{mem_badge}")
 
-    # Check prerequisites
-    if not st.session_state.ollama_connected:
-        st.warning("⚠️ **Connect to Ollama first** (sidebar →)")
-        st.info("1. Make sure Ollama is running: `ollama serve`\n2. Click 'Test Connection'")
-        return
+    # Check prerequisites (allow interactive Demo Mode when Ollama is offline)
+    is_demo_mode = not st.session_state.ollama_connected
 
-    if not st.session_state.selected_model:
+    if is_demo_mode:
+        st.info(
+            "🎭 **Mode Démo interactif** (Ollama non détecté) — Teste Camille Moreau ou NEXUS-7 "
+            "(24 avatars d'humeur, lorebook, mode Conversation, éditeur). "
+            "Pour tes vrais modèles Vision & Omni, lance Ollama en local ou renseigne son URL dans la sidebar."
+        )
+    elif not st.session_state.selected_model:
         st.warning("⚠️ **Select a model first** (sidebar →)")
         return
 
@@ -1251,16 +1590,75 @@ def render_chat():
 
     if not st.session_state.current_conversation:
         st.info("📝 **Create or select a conversation** (sidebar →)\n\nClick '➕ New Conversation' to start chatting!")
+        if st.button("▶️ Démarrer une conversation", type="primary", key="quick_start_conv"):
+            create_new_conversation()
         return
 
     # Show active configuration
     with st.expander("🎯 Active Configuration", expanded=False):
         conv = st.session_state.current_conversation
+        mem_state_cfg = get_memory_state(conv.options)
+        raw_tokens = ContextBuilder.estimate_token_count(st.session_state.messages)
+        max_ctx_cfg = int(st.session_state.settings_manager.get("max_context_tokens", 3000))
+        recent_keep_cfg = int(st.session_state.settings_manager.get("recent_exchanges_keep", 6)) * 2
+
         st.write(f"**Conversation:** {conv.title}")
         st.write(f"**Persona:** {st.session_state.selected_persona.name}")
         st.write(f"**Model:** {conv.model_name}")
-        st.write(f"**Messages:** {st.session_state.conversation_manager.get_message_count(conv.id)}")
+        st.write(
+            f"**Messages:** {st.session_state.conversation_manager.get_message_count(conv.id)} "
+            f"(~{raw_tokens} tok bruts • budget {max_ctx_cfg} tok)"
+        )
 
+        # Evolutionary compressed memory section
+        st.divider()
+        st.markdown("**🧠 Mémoire évolutive (compression d'historique)**")
+        if mem_state_cfg["summary"]:
+            st.caption(
+                f"{mem_state_cfg['summarized_count']} ancien(s) message(s) condensés en "
+                f"~{len(mem_state_cfg['summary']) // 4} tokens :"
+            )
+            st.info(mem_state_cfg["summary"])
+        else:
+            st.caption(
+                f"Aucune compression encore nécessaire (fenêtre récente : {recent_keep_cfg} messages)."
+            )
+
+        mem_col1, mem_col2 = st.columns(2)
+        with mem_col1:
+            if st.button("🗜️ Compresser maintenant", key="cfg_compress_now", use_container_width=True):
+                with st.spinner("Compression de la mémoire en cours..."):
+                    new_mem, did_comp = compress_history(
+                        st.session_state.messages,
+                        mem_state_cfg,
+                        recent_keep=recent_keep_cfg,
+                        ollama_client=None if is_demo_mode else st.session_state.ollama_client,
+                        model_name=None if is_demo_mode else (st.session_state.selected_model or conv.model_name),
+                        user_label=st.session_state.settings_manager.get("user_name") or "Utilisateur",
+                        persona_label=st.session_state.selected_persona.name,
+                        force=True,
+                    )
+                    if did_comp:
+                        conv.options = set_memory_state(conv.options, new_mem)
+                        st.session_state.conversation_manager.update_conversation(
+                            conv.id, options=conv.options
+                        )
+                        st.success("Mémoire compressée !")
+                        st.rerun()
+                    else:
+                        st.info("Pas assez d'anciens messages hors fenêtre récente à compresser.")
+        with mem_col2:
+            if mem_state_cfg["summary"]:
+                if st.button("🧹 Vider le résumé", key="cfg_clear_mem", use_container_width=True):
+                    conv.options = set_memory_state(
+                        conv.options, {"summary": "", "summarized_count": 0}
+                    )
+                    st.session_state.conversation_manager.update_conversation(
+                        conv.id, options=conv.options
+                    )
+                    st.rerun()
+
+        st.divider()
         # Actions
         col1, col2, col3 = st.columns(3)
         with col1:
@@ -1269,6 +1667,12 @@ def render_chat():
         with col2:
             if st.button("🔄 Reset contexte", help="Repart d'un contexte vide sans supprimer l'historique"):
                 st.session_state.messages = []
+                conv.options = set_memory_state(
+                    conv.options, {"summary": "", "summarized_count": 0}
+                )
+                st.session_state.conversation_manager.update_conversation(
+                    conv.id, options=conv.options
+                )
                 st.success("Contexte réinitialisé ! L'historique DB est préservé.")
                 st.rerun()
         with col3:
@@ -1331,8 +1735,8 @@ def render_chat():
 
     # Resolve active model & capabilities
     conv = st.session_state.current_conversation
-    active_model = st.session_state.selected_model or conv.model_name
-    if active_model and conv.model_name != active_model:
+    active_model = ("demo" if is_demo_mode else (st.session_state.selected_model or conv.model_name))
+    if active_model and conv.model_name != active_model and not is_demo_mode:
         try:
             st.session_state.conversation_manager.update_conversation(
                 conv.id, model_name=active_model
@@ -1340,16 +1744,27 @@ def render_chat():
             conv.model_name = active_model
         except Exception:
             pass
-    model_caps = _get_model_capabilities(active_model)
-    is_vision = "vision" in model_caps
-    effective_tts_model = _get_effective_tts_model()
-    effective_stt_model = _get_effective_stt_model()
+    model_caps = [] if is_demo_mode else _get_model_capabilities(active_model)
+    is_vision = True if is_demo_mode else ("vision" in model_caps)
+    effective_tts_model = None if is_demo_mode else _get_effective_tts_model()
+    effective_stt_model = None if is_demo_mode else _get_effective_stt_model()
     is_stt_ready = bool(
-        st.session_state.settings_manager.get("stt_enabled", True) and effective_stt_model
+        not is_demo_mode
+        and st.session_state.settings_manager.get("stt_enabled", True)
+        and effective_stt_model
+    )
+    fluid_voice_mode = bool(st.session_state.settings_manager.get("fluid_voice_mode", False))
+    is_fluid_ready = bool(fluid_voice_mode and effective_stt_model and not is_demo_mode)
+
+    # Check if Mode Dialogue Fluide just finished a voice recording (auto-send, no Send button)
+    fluid_audio_payload = (
+        st.session_state.pop("_pending_fluid_audio", None) if is_fluid_ready else None
     )
 
     # Dynamic placeholder reflecting active modalities
-    if is_vision and is_stt_ready:
+    if is_demo_mode:
+        _placeholder = "Mode Démo : écris un message ou teste l'envoi d'une photo..."
+    elif is_vision and is_stt_ready:
         _placeholder = "Écris un message, joins des photos ou parle au micro..."
     elif is_vision:
         _placeholder = "Écris un message ou joins des photos..."
@@ -1360,7 +1775,7 @@ def render_chat():
 
     # Capture prompt (+ native photo attachment & microphone when supported)
     chat_input_kwargs = {
-        "key": f"chat_input_v{int(is_vision)}_a{int(is_stt_ready)}",
+        "key": f"chat_input_v{int(is_vision)}_a{int(is_stt_ready)}_d{int(is_demo_mode)}",
     }
     if is_vision:
         chat_input_kwargs["accept_file"] = "multiple"
@@ -1370,13 +1785,17 @@ def render_chat():
 
     chat_submission = st.chat_input(_placeholder, **chat_input_kwargs)
 
-    # If user sent a prompt (and/or photos / voice recording), process BEFORE rendering
+    # If user sent a prompt (and/or photos / voice recording / fluid mic), process BEFORE rendering
     pending_prompt = None
     image_data_list = []
-    if chat_submission:
+    if chat_submission or fluid_audio_payload is not None:
         persona = st.session_state.selected_persona
 
-        if isinstance(chat_submission, str):
+        if chat_submission is None:
+            prompt_text = ""
+            attached_files = []
+            attached_audio = None
+        elif isinstance(chat_submission, str):
             prompt_text = chat_submission.strip()
             attached_files = []
             attached_audio = None
@@ -1387,25 +1806,32 @@ def render_chat():
 
         # Process voice input (STT via local Ollama audio model)
         user_audio_rel_path = None
-        if attached_audio is not None and effective_stt_model:
+        raw_audio = None
+        audio_filename = "recording.wav"
+        if fluid_audio_payload is not None:
+            raw_audio = fluid_audio_payload.get("bytes")
+            audio_filename = fluid_audio_payload.get("name", "recording.wav")
+        elif attached_audio is not None:
+            if hasattr(attached_audio, "seek"):
+                attached_audio.seek(0)
+            raw_audio = attached_audio.read()
+            audio_filename = getattr(attached_audio, "name", "recording.wav") or "recording.wav"
+
+        if raw_audio and effective_stt_model:
             try:
-                if hasattr(attached_audio, "seek"):
-                    attached_audio.seek(0)
-                raw_audio = attached_audio.read()
-                if raw_audio:
-                    user_audio_rel_path = save_chat_audio(
-                        conv.id, raw_audio, ext="wav", prefix="usr"
+                user_audio_rel_path = save_chat_audio(
+                    conv.id, raw_audio, ext="wav", prefix="usr"
+                )
+                with st.spinner("🎙️ Transcription vocale en cours..."):
+                    transcript = st.session_state.ollama_client.transcribe_audio(
+                        model=effective_stt_model,
+                        audio_bytes=raw_audio,
+                        filename=audio_filename,
                     )
-                    with st.spinner("🎙️ Transcription vocale en cours..."):
-                        transcript = st.session_state.ollama_client.transcribe_audio(
-                            model=effective_stt_model,
-                            audio_bytes=raw_audio,
-                            filename=getattr(attached_audio, "name", "recording.wav") or "recording.wav",
-                        )
-                    if transcript:
-                        prompt_text = f"{prompt_text}\n{transcript}".strip() if prompt_text else transcript
-                    else:
-                        st.warning("Aucune parole détectée dans l'enregistrement.")
+                if transcript:
+                    prompt_text = f"{prompt_text}\n{transcript}".strip() if prompt_text else transcript
+                else:
+                    st.warning("Aucune parole détectée dans l'enregistrement.")
             except Exception as e:
                 st.error(f"Erreur transcription audio : {e}")
 
@@ -1463,10 +1889,10 @@ def render_chat():
 
     avatar_position = st.session_state.settings_manager.get('avatar_position', 'left')
 
-    def _avatar_col(avatar, mood_label, name):
-        """Render avatar image + mood label + persona name in a column."""
+    def _avatar_col(avatar, mood_label, name, mood=None, key_suffix="col", living=False):
+        """Render avatar image (living on active message, mood-aura on all) + mood label + name."""
         if avatar:
-            st.image(avatar, width=150)
+            _render_living_avatar(avatar, mood, key_suffix=key_suffix, width=150, living=living)
         if mood_label:
             st.caption(f"_{mood_label}_")
         if name:
@@ -1499,7 +1925,7 @@ def render_chat():
                     except Exception as e:
                         st.error(f"Erreur TTS : {e}")
 
-    def _render_message(role, content, images=None, assistant_idx=0, mood=None, msg_idx=0, msg_dict=None):
+    def _render_message(role, content, images=None, assistant_idx=0, mood=None, msg_idx=0, msg_dict=None, is_latest_asst=False):
         """Render a chat message with per-message avatar (mood-aware) and media."""
         msg_obj = msg_dict or {"role": role, "content": content}
         if role == "assistant":
@@ -1518,7 +1944,10 @@ def render_chat():
                     if _on_left:
                         col_img, col_text = st.columns([1, 5])
                         with col_img:
-                            _avatar_col(msg_avatar, mood_label, persona_name)
+                            _avatar_col(
+                                msg_avatar, mood_label, persona_name,
+                                mood=mood, key_suffix=f"norm_{msg_idx}", living=is_latest_asst,
+                            )
                         with col_text:
                             st.markdown(content)
                             _render_message_images(images, f"asst_{msg_idx}")
@@ -1530,7 +1959,10 @@ def render_chat():
                             _render_message_images(images, f"asst_{msg_idx}")
                             _render_tts_control(msg_obj, f"tts_norm_{msg_idx}")
                         with col_img:
-                            _avatar_col(msg_avatar, mood_label, persona_name)
+                            _avatar_col(
+                                msg_avatar, mood_label, persona_name,
+                                mood=mood, key_suffix=f"norm_{msg_idx}", living=is_latest_asst,
+                            )
                 else:
                     st.markdown(content)
                     _render_message_images(images, f"asst_{msg_idx}")
@@ -1570,7 +2002,7 @@ def render_chat():
             with st.chat_message(role):
                 st.markdown(content)
 
-    # --- Build list of exchanges: [(user_msg, assistant_msg_or_None), ...] ---
+    # --- Build list of exchanges: [(user_msg_or_None, assistant_msg_or_None), ...] ---
     _exchanges = []
     _pending_user = None
     for _m in st.session_state.messages:
@@ -1580,9 +2012,13 @@ def render_chat():
             if _pending_user is not None:
                 _exchanges.append((_pending_user, None))
             _pending_user = _m
-        elif _m["role"] == "assistant" and _pending_user is not None:
-            _exchanges.append((_pending_user, _m))
-            _pending_user = None
+        elif _m["role"] == "assistant":
+            if _pending_user is not None:
+                _exchanges.append((_pending_user, _m))
+                _pending_user = None
+            else:
+                # Standalone assistant greeting (e.g. starter demo welcome)
+                _exchanges.append((None, _m))
     if _pending_user is not None:
         _exchanges.append((_pending_user, None))
 
@@ -1634,7 +2070,14 @@ def render_chat():
             # Avatar gets a placeholder so it can be swapped after mood detection
             _avatar_placeholder = st.empty()
             if msg_avatar:
-                _avatar_placeholder.image(msg_avatar, width=150)
+                with _avatar_placeholder.container():
+                    _render_living_avatar(
+                        msg_avatar,
+                        asst_mood,
+                        key_suffix=f"conv_{view_idx}",
+                        width=150,
+                        speaking=bool(pending_prompt),
+                    )
             if persona_name:
                 st.caption(persona_name)
             if asst_mood:
@@ -1645,16 +2088,17 @@ def render_chat():
                 _conv_avatar_placeholder = _avatar_placeholder
 
         with col_mid:
-            # User message
-            st.markdown(
-                f"<div style='padding: 10px 14px; "
-                f"background: rgba(255,255,255,0.05); border-radius: 10px; "
-                f"border-left: 3px solid #666; margin-bottom: 12px;'>"
-                f"{user_msg['content']}</div>",
-                unsafe_allow_html=True
-            )
-            _render_message_images(user_msg.get("images"), f"conv_usr_{view_idx}")
-            _render_message_audio(user_msg.get("audio"), autoplay=False)
+            # User message (optional when exchange is a standalone starter greeting)
+            if user_msg is not None:
+                st.markdown(
+                    f"<div style='padding: 10px 14px; "
+                    f"background: rgba(255,255,255,0.05); border-radius: 10px; "
+                    f"border-left: 3px solid #666; margin-bottom: 12px;'>"
+                    f"{user_msg['content']}</div>",
+                    unsafe_allow_html=True
+                )
+                _render_message_images(user_msg.get("images"), f"conv_usr_{view_idx}")
+                _render_message_audio(user_msg.get("audio"), autoplay=False)
             # Assistant message or streaming placeholder
             if asst_msg:
                 st.markdown(
@@ -1674,14 +2118,25 @@ def render_chat():
                 st.caption("_(en attente de réponse...)_")
 
     else:
-        # --- Normal mode: display ALL messages ---
+        # --- Normal mode: display ALL messages (latest assistant avatar is living) ---
+        _last_asst_idx = max(
+            (i for i, m in enumerate(st.session_state.messages) if m.get("role") == "assistant"),
+            default=-1,
+        )
         for _msg_idx, message in enumerate(st.session_state.messages):
             role = message["role"]
             if role == "system":
                 continue
-            _render_message(role, message["content"], message.get("images"),
-                            assistant_idx=_ai_render, mood=message.get("mood"),
-                            msg_idx=_msg_idx, msg_dict=message)
+            _render_message(
+                role,
+                message["content"],
+                message.get("images"),
+                assistant_idx=_ai_render,
+                mood=message.get("mood"),
+                msg_idx=_msg_idx,
+                msg_dict=message,
+                is_latest_asst=(_msg_idx == _last_asst_idx and not pending_prompt),
+            )
             if role == "assistant":
                 _ai_render += 1
 
@@ -1691,18 +2146,55 @@ def render_chat():
         conv = st.session_state.current_conversation
 
         try:
-            is_first = len(st.session_state.messages) == 1
+            history_before_turn = st.session_state.messages[:-1]
+            is_first = len(history_before_turn) == 0
             user_lang = st.session_state.settings_manager.get('communication_language', 'auto')
+            max_context_tokens = int(st.session_state.settings_manager.get('max_context_tokens', 3000))
+            recent_keep = int(st.session_state.settings_manager.get('recent_exchanges_keep', 6)) * 2
+            mem_comp_enabled = bool(
+                st.session_state.settings_manager.get('memory_compression_enabled', True)
+            )
+
+            # Evolutionary memory compression (runs only when >= 4 msgs age past recent_keep)
+            memory_state = get_memory_state(conv.options)
+            if mem_comp_enabled and len(history_before_turn) > recent_keep:
+                updated_mem, did_compress = compress_history(
+                    history_before_turn,
+                    memory_state,
+                    recent_keep=recent_keep,
+                    ollama_client=None if is_demo_mode else st.session_state.ollama_client,
+                    model_name=None if is_demo_mode else active_model,
+                    user_label=user_name or "Utilisateur",
+                    persona_label=persona.name,
+                )
+                if did_compress:
+                    memory_state = updated_mem
+                    conv.options = set_memory_state(conv.options, memory_state)
+                    try:
+                        st.session_state.conversation_manager.update_conversation(
+                            conv.id, options=conv.options
+                        )
+                    except Exception as e:
+                        _log.warning(f"Failed to persist compressed memory: {e}")
+
+            recent_history = (
+                select_recent_window(history_before_turn, memory_state["summarized_count"], recent_keep)
+                if mem_comp_enabled
+                else history_before_turn
+            )
 
             messages_for_ollama, injected_lore = ContextBuilder.build_messages_with_lore(
                 persona=persona,
-                conversation_history=st.session_state.messages[:-1],
+                conversation_history=recent_history,
                 user_message=pending_prompt,
                 is_first_message=is_first,
-                user_language_preference=user_lang
+                max_history_tokens=max_context_tokens,
+                user_language_preference=user_lang,
+                conversation_summary=memory_state["summary"] if mem_comp_enabled else None,
             )
 
             st.session_state.injected_lore_debug = injected_lore
+            st.session_state.last_context_tokens = ContextBuilder.estimate_token_count(messages_for_ollama)
 
             from config import STREAMING_ENABLED
 
@@ -1719,7 +2211,7 @@ def render_chat():
             def _run_streaming(container):
                 """Run the streaming generation inside the given container."""
                 images_for_api = image_data_list if image_data_list else None
-                chat_options = dict(conv.options) if conv.options else {}
+                chat_options = get_inference_only_options(conv.options)
                 if "num_predict" not in chat_options:
                     chat_options["num_predict"] = DEFAULT_NUM_PREDICT
                 if "repeat_penalty" not in chat_options:
@@ -1734,28 +2226,37 @@ def render_chat():
                             stop_tokens.append(user_stop)
                     chat_options["stop"] = stop_tokens
 
-                response_generator = st.session_state.ollama_client.chat(
-                    model=active_model,
-                    messages=messages_for_ollama,
-                    options=chat_options,
-                    stream=STREAMING_ENABLED,
-                    images=images_for_api
-                )
+                if is_demo_mode:
+                    response_generator = DemoResponder.stream_response(
+                        persona=persona,
+                        user_message=pending_prompt,
+                        matched_lore=injected_lore,
+                        has_images=bool(images_for_api),
+                    )
+                else:
+                    response_generator = st.session_state.ollama_client.chat(
+                        model=active_model,
+                        messages=messages_for_ollama,
+                        options=chat_options,
+                        stream=STREAMING_ENABLED,
+                        images=images_for_api
+                    )
 
                 with container:
-                    if STREAMING_ENABLED:
+                    if STREAMING_ENABLED or is_demo_mode:
                         full_response = ""
                         response_placeholder = st.empty()
                         st.session_state.streaming_active = True
-                        st.caption("⏹️ Cliquez n'importe où pour arrêter la génération")
-                        if st.session_state.get("loaded_model") != conv.model_name:
-                            response_placeholder.markdown(
-                                f"🔄 *Chargement du modèle `{conv.model_name}` en mémoire…*"
-                            )
+                        if not is_demo_mode:
+                            st.caption("⏹️ Cliquez n'importe où pour arrêter la génération")
+                            if st.session_state.get("loaded_model") != active_model:
+                                response_placeholder.markdown(
+                                    f"🔄 *Chargement du modèle `{active_model}` en mémoire…*"
+                                )
                         try:
                             for token in response_generator:
-                                if not full_response:
-                                    st.session_state.loaded_model = conv.model_name
+                                if not full_response and not is_demo_mode:
+                                    st.session_state.loaded_model = active_model
                                 full_response += token
                                 st.session_state.partial_response = full_response
                                 response_placeholder.markdown(full_response + "▌")
@@ -1778,12 +2279,14 @@ def render_chat():
                         return response_generator
 
             _live_audio_placeholder = None
+            _live_avatar_placeholder = _conv_avatar_placeholder
+            _live_mood_placeholder = _mood_placeholder
             if _conv_stream_placeholder is not None:
                 # Conv mode: no chat_message wrapper, stream into col_mid
                 response = _run_streaming(_conv_stream_placeholder)
                 _live_audio_placeholder = _conv_audio_placeholder
             else:
-                # Normal mode: chat_message wrapper with avatar columns
+                # Normal mode: chat_message wrapper with living avatar placeholders (swaps on mood!)
                 if avatar_position == 'right':
                     _stream_on_left = False
                 elif avatar_position == 'alternating':
@@ -1796,18 +2299,25 @@ def render_chat():
                     if _stream_avatar or persona_name:
                         if _stream_on_left:
                             col_img, col_text = st.columns([1, 5])
-                            with col_img:
-                                if _stream_avatar:
-                                    st.image(_stream_avatar, width=150)
-                                if persona_name:
-                                    st.caption(persona_name)
                         else:
                             col_text, col_img = st.columns([5, 1])
-                            with col_img:
-                                if _stream_avatar:
-                                    st.image(_stream_avatar, width=150)
-                                if persona_name:
-                                    st.caption(persona_name)
+
+                        with col_img:
+                            _live_avatar_placeholder = st.empty()
+                            if _stream_avatar:
+                                with _live_avatar_placeholder.container():
+                                    _render_living_avatar(
+                                        _stream_avatar,
+                                        None,
+                                        key_suffix=f"norm_stream_{len(st.session_state.messages)}",
+                                        width=150,
+                                        speaking=True,
+                                        living=True,
+                                    )
+                            _live_mood_placeholder = st.empty()
+                            if persona_name:
+                                st.caption(persona_name)
+
                         response = _run_streaming(col_text)
                         with col_text:
                             _live_audio_placeholder = st.empty()
@@ -1823,14 +2333,30 @@ def render_chat():
                 if available:
                     detected_mood = detect_mood(response, available_moods=available)
 
-            # In conv mode: update avatar image + mood label under persona photo
-            if detected_mood:
-                if _mood_placeholder is not None:
-                    _mood_placeholder.caption(f"*{detected_mood.replace('_', ' ')}*")
-                if _conv_avatar_placeholder is not None:
-                    new_avatar = get_assistant_avatar(detected_mood)
-                    if new_avatar:
-                        _conv_avatar_placeholder.image(new_avatar, width=150)
+            # Update avatar & mood label in BOTH Conversation Mode and Normal Mode!
+            tts_will_speak = bool(
+                st.session_state.settings_manager.get("tts_enabled", False)
+                and effective_tts_model
+                and not is_demo_mode
+            )
+            if _live_mood_placeholder is not None and detected_mood:
+                _live_mood_placeholder.caption(f"*{detected_mood.replace('_', ' ')}*")
+            if _live_avatar_placeholder is not None:
+                final_avatar = (
+                    get_assistant_avatar(detected_mood)
+                    if detected_mood
+                    else default_assistant_avatar
+                ) or default_assistant_avatar
+                if final_avatar:
+                    with _live_avatar_placeholder.container():
+                        _render_living_avatar(
+                            final_avatar,
+                            detected_mood,
+                            key_suffix=f"live_done_{len(st.session_state.messages)}",
+                            width=150,
+                            speaking=tts_will_speak,
+                            living=True,
+                        )
 
             # Synthesize voice (TTS) if enabled and a speech model is available
             audio_rel_path = None
@@ -1888,6 +2414,28 @@ def render_chat():
             st.error(f"❌ **API Error**\n\n{e}")
         except Exception as e:
             st.error(f"❌ **Unexpected Error**\n\n{e}")
+
+    # --- Mode Dialogue Fluide: auto-send microphone bar (no Send button) ---
+    if is_fluid_ready:
+        st.divider()
+        f_col1, f_col2 = st.columns([2, 3])
+        with f_col1:
+            st.markdown("🗣️ **Mode Dialogue Fluide actif**")
+            st.caption(
+                f"Micro (`{effective_stt_model}`) → envoi & réponse vocale automatiques dès l'arrêt."
+            )
+        with f_col2:
+            _active_mic_key = f"fluid_mic_{st.session_state.fluid_mic_counter}"
+            st.audio_input(
+                "🎙️ Parle au persona — envoi automatique à l'arrêt",
+                sample_rate=16000,
+                key=_active_mic_key,
+                on_change=_on_fluid_audio_captured,
+                args=(_active_mic_key,),
+                label_visibility="collapsed",
+            )
+    elif fluid_voice_mode and is_demo_mode:
+        st.caption("🗣️ Mode Dialogue Fluide disponible dès que ton Ollama local (`lfm3-omni`) est connecté.")
 
 
 def main():

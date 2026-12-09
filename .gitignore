@@ -51,7 +51,9 @@ logs/*.log
 logs/*.log.*
 !logs/.gitkeep
 data/user_settings.json
-data/avatars/
+data/avatars/*
+!data/avatars/camille_moreau_001/
+!data/avatars/nexus_7_001/
 data/media/
 
 # Internal planning / session docs

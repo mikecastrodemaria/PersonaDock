@@ -154,7 +154,8 @@ class ConversationManager:
         conversation_id: str,
         title: Optional[str] = None,
         archived: Optional[bool] = None,
-        model_name: Optional[str] = None
+        model_name: Optional[str] = None,
+        options: Optional[Dict] = None,
     ) -> None:
         """
         Update conversation metadata
@@ -164,6 +165,7 @@ class ConversationManager:
             title: Optional new title
             archived: Optional archive status
             model_name: Optional new model name
+            options: Optional updated options dict (including compressed memory state)
 
         Raises:
             ConversationNotFoundError: If conversation not found
@@ -185,6 +187,10 @@ class ConversationManager:
         if model_name is not None:
             updates.append("model_name = ?")
             params.append(model_name)
+
+        if options is not None:
+            updates.append("options_json = ?")
+            params.append(json.dumps(options))
 
         if not updates:
             return  # Nothing to update
