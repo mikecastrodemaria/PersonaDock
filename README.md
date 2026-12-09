@@ -7,6 +7,9 @@
 [![Ollama](https://img.shields.io/badge/Ollama-Local-green.svg)](https://ollama.ai)
 [![Version](https://img.shields.io/badge/Version-1.5.1-success.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey.svg)](LICENSE)
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://personadock.streamlit.app)
+
+**▶️ Live demo: [personadock.streamlit.app](https://personadock.streamlit.app)** — scripted demo mode, no install needed (real chat requires your own Ollama).
 
 ## 🎯 What is PersonaDock?
 
@@ -141,7 +144,7 @@ The app opens automatically at `http://localhost:8501`
 - **Local Speech-to-Text (STT)** via `/v1/audio/transcriptions` + **Fluid Voice Mode** (hands-free auto-send when recording stops)
 
 ### ☁️ Streamlit Community Cloud Deployment
-PersonaDock runs out-of-the-box on [Streamlit Community Cloud](https://share.streamlit.io):
+A public demo is live at **https://personadock.streamlit.app**. To deploy your own, PersonaDock runs out-of-the-box on [Streamlit Community Cloud](https://share.streamlit.io):
 1. Point Streamlit Cloud to `mikecastrodemaria/PersonaDock` with main file **`src/main.py`**.
 2. Visitors immediately land in **Interactive Demo Mode** with **Camille Moreau** (default) and **NEXUS-7** (both shipped with their 24 mood portraits).
 3. Users can also connect their own Ollama instance from the sidebar **URL Ollama** field through a public **https** tunnel (e.g. `cloudflared tunnel --url http://localhost:11434`).
