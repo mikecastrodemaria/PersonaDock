@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.43+-red.svg)](https://streamlit.io)
 [![Ollama](https://img.shields.io/badge/Ollama-Local-green.svg)](https://ollama.ai)
-[![Version](https://img.shields.io/badge/Version-1.5.1-success.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.6.0-success.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey.svg)](LICENSE)
 [![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://personadock.streamlit.app)
 
@@ -22,7 +22,7 @@ PersonaDock is a Streamlit-based chat application that connects to a local Ollam
 - 📤 **Import/Export** — Personas as JSON/YAML
 - 🌍 **Multilingual** — French, English, Bilingual
 - 📷 **Vision support** — Dynamic Ollama capability detection (`/api/tags` & `/api/show`) + native photo attachment in chat bar
-- 🎙️ **Voice & Omni Audio** — Local TTS (`/v1/audio/speech`), mic STT (`/v1/audio/transcriptions`), per-persona voices, and hands-free Fluid Voice Mode (e.g. `lfm3-omni`)
+- 🎙️ **Voice & Omni Audio** — Local TTS through Ollama (e.g. `lfm3-omni`) **or any local OpenAI-compatible TTS server** (`/v1/audio/speech`), French pronunciation normalization + per-persona lexicon, mic STT (`/v1/audio/transcriptions`), per-persona voices, and hands-free Fluid Voice Mode
 - 🖼️ **Living emotional avatars** — 24 moods auto-detected, live swap + contextual breathing/aura animations in both Normal & Conversation modes, animated GIF ready
 - 🧠 **Evolutionary memory compression** — Configurable token budget + sliding recent window + automatic rolling summary of older turns
 - 🎭 **Streamlit Cloud Demo Mode** — Works out-of-the-box online with default example personas (Camille Moreau & NEXUS-7) + configurable Ollama URL
@@ -143,6 +143,53 @@ The app opens automatically at `http://localhost:8501`
 - **Local Text-to-Speech (TTS)** via `/v1/audio/speech` (e.g., `lfm3-omni`) with automatic voice discovery, optional `*action*` filtering, autoplay, on-demand listen, and decoupled mode (use any LLM + dedicated Ollama speech model)
 - **Local Speech-to-Text (STT)** via `/v1/audio/transcriptions` + **Fluid Voice Mode** (hands-free auto-send when recording stops)
 
+### 🗣️ External TTS Server & French Pronunciation
+
+Voice synthesis is no longer tied to Ollama. Keep any chat model and send speech to a dedicated local server, as long as it exposes the OpenAI-compatible `POST /v1/audio/speech` endpoint. **Ollama stays the default**; nothing changes until you switch engines.
+
+**Configure it** in the sidebar, **🎙️ Voix & Audio** → enable **Synthèse vocale** → **Moteur vocal: Serveur TTS**:
+
+| Field | What to enter |
+|---|---|
+| **URL du serveur TTS** | Server root, without `/v1` (e.g. `http://127.0.0.1:8880`). Default can also come from `TTS_ENDPOINT` in `.env` |
+| **Modèle** | The model name your server expects (default `kokoro`) |
+| **Voix disponibles** | Optional comma-separated list, for servers that do not advertise their voices |
+| **Voix** | A fixed voice for everyone, or **Persona** to use each persona's own server voice |
+| **🔌 Tester le serveur TTS** | Lists the voices and models the server advertises, then plays a short French sample |
+
+Voices are discovered on a best-effort basis (`/v1/audio/voices`, `/v1/voices`, `/voices`); there is no standard route, hence the manual list. Each persona stores one voice per engine (**Voix Ollama** and **Voix serveur TTS** in the Persona Editor), because voice names differ between servers. The audio format is detected from the response, so servers answering in MP3 work too. In cloud mode the TTS URL goes through the same public-https guard as the Ollama URL.
+
+**Which server for French?** Checked against each project's repository or model card on 2026-12-09. Nothing here was evaluated by ear: test with your own scripts before committing to one.
+
+| Server | French voices | Licence (model / server) | Notes |
+|---|---|---|---|
+| [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) + [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) | 1 (`ff_siwis`, female; graded B- by its authors) | Apache-2.0 / Apache-2.0 | Simplest start, runs on CPU, port 8880, lists voices and models, WAV supported. `docker run -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest` |
+| [speaches](https://github.com/speaches-ai/speaches) with Piper or Kokoro voices | Piper has several `fr_FR` voices (siwis, tom, upmc, gilles, mls) | per voice (siwis: CC BY 4.0) / MIT | CPU, port 8000, models downloaded on demand; no voice-listing route, so fill in the manual list |
+| [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) behind an OpenAI-compatible wrapper | 1 (`estelle`) + cloning from a WAV | CC BY 4.0 (gated download) / wrapper-dependent | CPU-only and fast; French support in third-party wrappers was not confirmed |
+| [LocalAI](https://github.com/mudler/LocalAI) | depends on the backend (Piper, Pocket TTS, …) | per backend / MIT | Generic gateway, port 8080 |
+| [Voxtral TTS](https://huggingface.co/mistralai/Voxtral-4B-TTS-2603) via vLLM-Omni | 9 languages incl. French, preset voices | **CC BY-NC 4.0 (non-commercial)** | Needs a ≥16 GB GPU |
+
+Also checked and **not** recommended as a default: XTTS-v2 (Coqui Public Model License, non-commercial only, no maintained OpenAI-compatible server found), Chatterbox Multilingual (announced as retired and unmaintained by its authors in August 2026), `openedai-speech` (archived January 2026), and the original `rhasspy/piper` repository (archived; development moved to the GPL-3.0 `OHF-Voice/piper1-gpl`, whose own HTTP server is not OpenAI-compatible).
+
+**French pronunciation.** Before synthesis, with either engine, the text is rewritten the way it is spoken (toggle **Prononciation française**, on by default, skipped for English exchanges):
+
+| Written | Sent to the voice |
+|---|---|
+| `49 €`, `49,90 €`, `1 200 € HT` | quarante-neuf euros · quarante-neuf euros quatre-vingt-dix · mille deux cents euros hors taxes |
+| `-20 %`, `3,5 %` | moins vingt pour cent · trois virgule cinq pour cent |
+| `14h30`, `24h/24`, `12/03/2025` | quatorze heures trente · vingt-quatre heures sur vingt-quatre · douze mars deux mille vingt-cinq |
+| `1er`, `5 km`, `9/10`, `06 12 34 56 78` | premier · cinq kilomètres · neuf sur dix · zéro six, douze, … |
+| `M. Dupont`, `etc.`, `RDV`, `TVA`, `SNCF` | monsieur Dupont · et cetera · rendez-vous · té vé a · esse enne cé effe |
+
+For brands and English words, add a **pronunciation lexicon**, one `word = spoken form` per line (whole words, case-insensitive). The spoken form is sent to the voice exactly as typed:
+
+```
+iPhone = aïe-fone
+SaaS = sasse
+```
+
+There is a global lexicon (**🎙️ Voix & Audio → 📖 Lexique & aperçu**) and one per persona (**Persona Editor → 📖 Lexique de prononciation**, stored under `voice.lexicon` in the persona file); the persona's entries win. Both places show a live preview of the exact text sent to the voice. The rules live in `src/core/fr_normalizer.py`, a pure module with no network access.
+
 ### ☁️ Streamlit Community Cloud Deployment
 A public demo is live at **https://personadock.streamlit.app**. To deploy your own, PersonaDock runs out-of-the-box on [Streamlit Community Cloud](https://share.streamlit.io):
 1. Point Streamlit Cloud to `mikecastrodemaria/PersonaDock` with main file **`src/main.py`**.
@@ -171,7 +218,7 @@ A public demo is live at **https://personadock.streamlit.app**. To deploy your o
 > Personas are simulated by a language model: results guide a message, they do not replace real customer feedback.
 
 ### ⚙️ Configuration & Logging
-- **`.env` file** — override `OLLAMA_ENDPOINT`, `OLLAMA_TIMEOUT`, `DATABASE_PATH`, `LOG_LEVEL`
+- **`.env` file** — override `OLLAMA_ENDPOINT`, `OLLAMA_TIMEOUT`, `TTS_ENDPOINT`, `TTS_TIMEOUT`, `DATABASE_PATH`, `LOG_LEVEL`
 - **Rotating logs** — daily file in `logs/`, 7-day retention
 - **Debug panel** — view last logs, context/mood/lore stats, clear logs
 - **DEBUG mode** — set `LOG_LEVEL=DEBUG` in `.env` for full detail
@@ -189,7 +236,7 @@ pytest tests/ --cov=src --cov-report=html
 
 ## 🏗️ Project Status
 
-**Version**: v1.5.1 — 2026-12-09
+**Version**: v1.6.0 — 2026-12-09
 
 **Implemented**:
 - [x] Foundation — Ollama + basic chat
@@ -252,6 +299,8 @@ PersonaDock/
 ├── src/
 │   ├── core/
 │   │   ├── ollama_client.py    # Ollama HTTP client
+│   │   ├── tts_client.py       # External OpenAI-compatible TTS server client
+│   │   ├── fr_normalizer.py    # French text normalization + pronunciation lexicon
 │   │   ├── database.py         # SQLite layer
 │   │   ├── settings.py         # Settings persistence
 │   │   ├── logger.py           # Centralized logging (daily rotation)
@@ -271,6 +320,7 @@ PersonaDock/
 │   │   ├── persona_editor.py   # Editor UI + import/export + markdown preview
 │   │   ├── emotion_manager.py  # Emotion image management (auto-resize 512×512)
 │   │   ├── lorebook_editor.py  # Lorebook CRUD
+│   │   ├── tts_helpers.py      # Voice engine, voice and pronunciation resolution
 │   │   └── panel.py            # Panel tab
 │   ├── utils/text_match.py     # Whole-word keyword matching
 │   ├── mood_detector.py        # Automatic mood detection (24 moods, FR+EN)

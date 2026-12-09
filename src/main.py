@@ -46,6 +46,15 @@ from core.ollama_client import OllamaClient
 from core.database import Database
 from core.settings import SettingsManager
 from core.url_guard import validate_public_url
+from core.fr_normalizer import clean_lexicon, format_lexicon_text, parse_lexicon_text
+from core.tts_client import (
+    ENGINE_EXTERNAL,
+    ENGINE_OLLAMA,
+    DEFAULT_TTS_SERVER_MODEL,
+    audio_mime_for_path,
+    detect_audio_format,
+    normalize_tts_url,
+)
 from utils.speech_format import emphasize_speech, speech_to_html
 from core.media_manager import save_chat_image, save_chat_audio, resolve_media_path
 from core.demo_responder import DemoResponder, get_welcome_message
@@ -73,6 +82,7 @@ from conversation.exporter import export_markdown, export_csv, safe_filename
 from ui.persona_editor import render_persona_editor
 from ui.panel import render_panel
 from ui.emotion_manager import get_avatar_path
+from ui import tts_helpers
 
 # Page config
 st.set_page_config(
@@ -298,26 +308,10 @@ def _get_model_capabilities(model_name: str | None) -> list[str]:
 
 
 def _get_effective_tts_model() -> str | None:
-    """Resolve the active TTS model (explicit override, active model if speech-capable, or first installed)."""
-    client = st.session_state.get("ollama_client")
-    models = st.session_state.get("available_models", [])
-    if not client or not models:
-        return None
-
-    speech_models = client.find_speech_models(models)
-    if not speech_models:
-        return None
-
-    settings = st.session_state.get("settings_manager")
-    saved = settings.get("tts_model") if settings else None
-    if saved and saved in speech_models:
-        return saved
-
-    active = st.session_state.get("selected_model")
-    if active and active in speech_models:
-        return active
-
-    return speech_models[0]
+    """Resolve the model that will speak: the external TTS server's model when
+    that engine is selected, else an Ollama speech model (explicit override,
+    active model if speech-capable, or first installed)."""
+    return tts_helpers.effective_tts_model()
 
 
 def _get_effective_stt_model() -> str | None:
@@ -344,16 +338,9 @@ def _get_effective_stt_model() -> str | None:
 
 
 def _resolve_tts_voice(persona: Persona | None) -> str:
-    """Pick the voice name: global override if set, else persona voice, else 'default'."""
-    settings = st.session_state.get("settings_manager")
-    global_voice = settings.get("tts_voice", "auto") if settings else "auto"
-    if global_voice and global_voice != "auto":
-        return global_voice
-    if persona and isinstance(persona.voice, dict):
-        p_voice = persona.voice.get("voice")
-        if p_voice:
-            return p_voice
-    return "default"
+    """Pick the voice for the active engine: global override if set, else the
+    persona's voice for that engine, else the engine default."""
+    return tts_helpers.resolve_tts_voice(persona)
 
 
 def _resolve_tts_skip_actions(persona: Persona | None) -> bool:
@@ -372,26 +359,25 @@ def _synthesize_and_save_audio(
     persona: Persona | None,
     message_id: int | None = None,
 ) -> str | None:
-    """Generate TTS audio via Ollama, persist WAV on disk, and update DB metadata."""
+    """Generate TTS audio (Ollama or external TTS server), persist the clip on
+    disk, and update DB metadata."""
     tts_model = _get_effective_tts_model()
     if not tts_model:
         return None
 
     skip_actions = _resolve_tts_skip_actions(persona)
-    spoken_text = OllamaClient.prepare_text_for_tts(text, skip_actions=skip_actions)
+    spoken_text = tts_helpers.spoken_text(text, persona, skip_actions=skip_actions)
     if not spoken_text:
         return None
 
     voice = _resolve_tts_voice(persona)
-    wav_bytes = st.session_state.ollama_client.text_to_speech(
-        model=tts_model,
-        text=spoken_text,
-        voice=voice,
-    )
-    if not wav_bytes:
+    audio_bytes = tts_helpers.synthesize(spoken_text, voice=voice, model=tts_model)
+    if not audio_bytes:
         return None
 
-    rel_path = save_chat_audio(conversation_id, wav_bytes, ext="wav", prefix="aud")
+    # External servers may answer in MP3/Opus whatever was requested
+    ext, _mime = detect_audio_format(audio_bytes)
+    rel_path = save_chat_audio(conversation_id, audio_bytes, ext=ext, prefix="aud")
     if message_id is not None:
         try:
             st.session_state.conversation_manager.update_message_metadata(
@@ -448,6 +434,252 @@ def _on_fluid_toggle_change(source_key: str) -> None:
     settings_mgr.save()
 
 
+def _save_setting(key: str, value) -> None:
+    settings_mgr = st.session_state.settings_manager
+    settings_mgr.set(key, value)
+    settings_mgr.save()
+
+
+def _render_tts_settings(settings_mgr, speech_models: list[str]) -> None:
+    """Sidebar controls for the voice engine, voice and French pronunciation."""
+    persona = st.session_state.get("selected_persona")
+    persona_voice_cfg = persona.voice if persona and isinstance(persona.voice, dict) else {}
+
+    engine_saved = settings_mgr.get("tts_engine", ENGINE_OLLAMA)
+    if engine_saved not in (ENGINE_OLLAMA, ENGINE_EXTERNAL):
+        engine_saved = ENGINE_OLLAMA
+    engine_choice = st.radio(
+        "Moteur vocal",
+        options=[ENGINE_OLLAMA, ENGINE_EXTERNAL],
+        index=[ENGINE_OLLAMA, ENGINE_EXTERNAL].index(engine_saved),
+        format_func=lambda e: "Ollama" if e == ENGINE_OLLAMA else "Serveur TTS",
+        key="sidebar_tts_engine",
+        horizontal=True,
+        help=(
+            "**Ollama** : modèle vocal Omni (ex. lfm3-omni).\n\n"
+            "**Serveur TTS** : n'importe quel serveur local compatible OpenAI "
+            "(`POST /v1/audio/speech`), ex. Kokoro-FastAPI. Le modèle de chat reste libre."
+        ),
+    )
+    if engine_choice != engine_saved:
+        _save_setting("tts_engine", engine_choice)
+
+    if engine_choice == ENGINE_EXTERNAL:
+        current_url = tts_helpers.tts_server_url()
+        new_url = normalize_tts_url(st.text_input(
+            "URL du serveur TTS",
+            value=current_url,
+            key="sidebar_tts_server_url",
+            placeholder="https://mon-tunnel.example" if CLOUD_MODE else "http://127.0.0.1:8880",
+            help="Racine du serveur, sans `/v1`. Il doit exposer `POST /v1/audio/speech`.",
+        ))
+        if new_url != current_url and (new_url or settings_mgr.get("tts_server_url")):
+            # Public deployment: the server only talks to public https hosts
+            url_ok, url_reason = tts_helpers.check_tts_url(new_url) if new_url else (True, "")
+            if url_ok:
+                _save_setting("tts_server_url", new_url or None)
+            else:
+                st.error(url_reason)
+
+        saved_model = settings_mgr.get("tts_server_model") or DEFAULT_TTS_SERVER_MODEL
+        new_model = st.text_input(
+            "Modèle",
+            value=saved_model,
+            key="sidebar_tts_server_model",
+            help="Nom de modèle attendu par le serveur (ex. `kokoro`, `tts-1`). "
+                 "« Tester » affiche ceux qu'il annonce.",
+        ).strip()
+        if new_model and new_model != saved_model:
+            _save_setting("tts_server_model", new_model)
+
+        saved_manual = settings_mgr.get("tts_server_voices", "") or ""
+        new_manual = st.text_input(
+            "Voix disponibles (saisie manuelle)",
+            value=saved_manual,
+            key="sidebar_tts_server_voices",
+            placeholder="ff_siwis, autre_voix",
+            help="Séparées par des virgules. À remplir si le serveur n'annonce pas ses voix.",
+        ).strip()
+        if new_manual != saved_manual:
+            _save_setting("tts_server_voices", new_manual)
+
+        if not tts_helpers.tts_server_url():
+            st.info("Indique l'URL de ton serveur TTS pour activer ce moteur.")
+        else:
+            voices = tts_helpers.server_voices()
+            current_voice = settings_mgr.get("tts_server_voice", "auto") or "auto"
+            voice_choices = ["auto"] + [v for v in voices if v != "auto"]
+            if current_voice not in voice_choices:
+                voice_choices.append(current_voice)
+            persona_v = (
+                persona_voice_cfg.get("server_voice")
+                or (voices[0] if voices else "défaut du serveur")
+            )
+            new_voice = st.selectbox(
+                "Voix",
+                options=voice_choices,
+                index=voice_choices.index(current_voice),
+                format_func=lambda v, _pv=persona_v: f"🎭 Persona ({_pv})" if v == "auto" else v,
+                key="sidebar_tts_server_voice",
+                help="« Persona » utilise la voix serveur réglée dans l'éditeur de persona.",
+            )
+            if new_voice != current_voice:
+                _save_setting("tts_server_voice", new_voice)
+            if not voices:
+                st.caption(
+                    "Aucune voix annoncée par le serveur : saisis-les ci-dessus, "
+                    "sinon il utilisera sa voix par défaut."
+                )
+
+            if st.button("🔌 Tester le serveur TTS", key="sidebar_tts_server_test", use_container_width=True):
+                _run_tts_server_test(persona)
+    else:
+        if not speech_models:
+            st.info(
+                "Aucun modèle vocal Ollama détecté (ex. `lfm3-omni`). "
+                "Choisis **Serveur TTS** pour utiliser un serveur vocal local dédié."
+            )
+        else:
+            saved_tts_model = settings_mgr.get("tts_model")
+            auto_tts = (
+                st.session_state.selected_model
+                if st.session_state.selected_model in speech_models
+                else speech_models[0]
+            )
+            tts_model_choices = [None] + speech_models
+            tts_idx = (
+                tts_model_choices.index(saved_tts_model)
+                if saved_tts_model in tts_model_choices
+                else 0
+            )
+            new_tts_model = st.selectbox(
+                "Modèle vocal",
+                options=tts_model_choices,
+                index=tts_idx,
+                format_func=lambda m: f"✨ Auto ({auto_tts})" if m is None else m,
+                key="sidebar_tts_model",
+                help="Utilise le modèle actif s'il gère la voix, ou délègue à un modèle Omni/TTS dédié.",
+            )
+            if new_tts_model != saved_tts_model:
+                _save_setting("tts_model", new_tts_model)
+
+            eff_tts_model = new_tts_model or auto_tts
+            voices = st.session_state.ollama_client.get_model_voices(eff_tts_model)
+            current_voice = settings_mgr.get("tts_voice", "auto")
+            voice_choices = ["auto"] + [v for v in voices if v != "auto"]
+            if current_voice not in voice_choices:
+                voice_choices.append(current_voice)
+            persona_v = persona_voice_cfg.get("voice", "default")
+            voice_labels = {
+                v: (f"🎭 Persona ({persona_v})" if v == "auto" else v)
+                for v in voice_choices
+            }
+            new_voice = st.selectbox(
+                "Voix",
+                options=voice_choices,
+                index=voice_choices.index(current_voice),
+                format_func=lambda v, _vl=voice_labels: _vl.get(v, v),
+                key="sidebar_tts_voice",
+            )
+            if new_voice != current_voice:
+                _save_setting("tts_voice", new_voice)
+
+    curr_autoplay = bool(settings_mgr.get("tts_autoplay", True))
+    if "sidebar_tts_autoplay" not in st.session_state:
+        st.session_state["sidebar_tts_autoplay"] = curr_autoplay
+    new_autoplay = st.toggle(
+        "Lecture automatique",
+        key="sidebar_tts_autoplay",
+    )
+    if new_autoplay != curr_autoplay:
+        _save_setting("tts_autoplay", new_autoplay)
+
+    curr_skip = bool(settings_mgr.get("tts_skip_actions", True))
+    new_skip = st.toggle(
+        "Ignorer les *actions*",
+        value=curr_skip,
+        key="sidebar_tts_skip_actions",
+        help="Ne lit que les dialogues, sans les didascalies entre astérisques.",
+    )
+    if new_skip != curr_skip:
+        _save_setting("tts_skip_actions", new_skip)
+
+    curr_norm = bool(settings_mgr.get("tts_normalize_fr", True))
+    new_norm = st.toggle(
+        "Prononciation française",
+        value=curr_norm,
+        key="sidebar_tts_normalize_fr",
+        help=(
+            "Avant la synthèse, écrit en toutes lettres les nombres, montants "
+            "(49 € → quarante-neuf euros), pourcentages, heures, abréviations et sigles. "
+            "Ignoré pour les échanges en anglais."
+        ),
+    )
+    if new_norm != curr_norm:
+        _save_setting("tts_normalize_fr", new_norm)
+
+    with st.popover("📖 Lexique & aperçu", use_container_width=True):
+        st.caption(
+            "Une entrée par ligne : `mot = prononciation`. Ce lexique vaut pour tous les "
+            "personas ; celui d'un persona (éditeur) est prioritaire."
+        )
+        saved_lexicon = clean_lexicon(settings_mgr.get("tts_lexicon", {}))
+        lexicon_text = st.text_area(
+            "Lexique global",
+            value=format_lexicon_text(saved_lexicon),
+            key="sidebar_tts_lexicon",
+            height=120,
+            placeholder="iPhone = aïe-fone\nSaaS = sasse",
+        )
+        new_lexicon = parse_lexicon_text(lexicon_text)
+        if new_lexicon != saved_lexicon:
+            _save_setting("tts_lexicon", new_lexicon)
+        preview = st.text_input(
+            "Aperçu de la prononciation",
+            value="Offre à 49 € HT, soit -20 % jusqu'à 18h30.",
+            key="sidebar_tts_preview",
+        )
+        st.caption("Texte envoyé à la voix :")
+        st.code(
+            tts_helpers.spoken_text(preview, persona, skip_actions=new_skip) or "—",
+            language=None,
+            wrap_lines=True,
+        )
+
+
+def _run_tts_server_test(persona: Persona | None) -> None:
+    """Query the external TTS server and play a short French sample."""
+    url = tts_helpers.tts_server_url()
+    url_ok, url_reason = tts_helpers.check_tts_url(url)
+    if not url_ok:
+        st.error(url_reason)
+        return
+    with st.spinner("Test du serveur TTS..."):
+        client = tts_helpers.get_tts_client()
+        voices = tts_helpers.discover_server_voices(force=True)
+        server_models = client.list_models()
+        sample = tts_helpers.spoken_text(
+            "Bonjour ! Ceci est un test : l'offre est à 49 € par mois jusqu'à 18h30.",
+            persona,
+        )
+        try:
+            audio = tts_helpers.synthesize(sample, voice=_resolve_tts_voice(persona))
+        except Exception as e:
+            st.error(f"Échec de la synthèse : {e}")
+            audio = b""
+    if audio:
+        _ext, mime = detect_audio_format(audio)
+        st.success("Serveur TTS opérationnel.")
+        st.audio(audio, format=mime, autoplay=True)
+    if voices:
+        st.caption(f"**{len(voices)} voix annoncées :** {', '.join(voices[:40])}"
+                   + (" …" if len(voices) > 40 else ""))
+    else:
+        st.caption("Le serveur n'annonce aucune voix (pas de route de liste).")
+    if server_models:
+        st.caption(f"**Modèles annoncés :** {', '.join(server_models[:20])}")
+
+
 def _on_tts_toggle_change() -> None:
     """Persist TTS toggle cleanly via callback."""
     enabled = bool(st.session_state.get("sidebar_tts_enabled", False))
@@ -497,7 +729,7 @@ def _render_message_audio(audio_rel_path: str | None, autoplay: bool = False) ->
         return
     abs_path = resolve_media_path(audio_rel_path)
     if abs_path:
-        st.audio(str(abs_path), format="audio/wav", autoplay=autoplay)
+        st.audio(str(abs_path), format=audio_mime_for_path(abs_path), autoplay=autoplay)
 
 
 def _render_message_images(images: list[str] | None, key_suffix: str) -> None:
@@ -1060,97 +1292,28 @@ def render_sidebar():
             # === VOICE & AUDIO (OMNI / TTS / STT) ===
             speech_models = st.session_state.ollama_client.find_speech_models(models)
             audio_models = st.session_state.ollama_client.find_audio_models(models)
-            if speech_models or audio_models:
+            # Always shown: voice can come from an external TTS server even
+            # when no Ollama model can speak
+            if True:
                 settings_mgr = st.session_state.settings_manager
                 tts_enabled = bool(settings_mgr.get("tts_enabled", False))
                 with st.expander("🎙️ Voix & Audio", expanded=tts_enabled):
-                    if speech_models:
-                        if "sidebar_tts_enabled" not in st.session_state:
-                            st.session_state["sidebar_tts_enabled"] = tts_enabled
-                        new_tts_enabled = st.toggle(
-                            "🔊 Synthèse vocale (TTS)",
-                            key="sidebar_tts_enabled",
-                            on_change=_on_tts_toggle_change,
-                            help="Fait parler le persona via un modèle Ollama vocal (ex. lfm3-omni).",
-                        )
-
-                        if new_tts_enabled:
-                            saved_tts_model = settings_mgr.get("tts_model")
-                            auto_tts = (
-                                st.session_state.selected_model
-                                if st.session_state.selected_model in speech_models
-                                else speech_models[0]
-                            )
-                            tts_model_choices = [None] + speech_models
-                            tts_idx = (
-                                tts_model_choices.index(saved_tts_model)
-                                if saved_tts_model in tts_model_choices
-                                else 0
-                            )
-                            new_tts_model = st.selectbox(
-                                "Modèle vocal",
-                                options=tts_model_choices,
-                                index=tts_idx,
-                                format_func=lambda m: f"✨ Auto ({auto_tts})" if m is None else m,
-                                key="sidebar_tts_model",
-                                help="Utilise le modèle actif s'il gère la voix, ou délègue à un modèle Omni/TTS dédié.",
-                            )
-                            if new_tts_model != saved_tts_model:
-                                settings_mgr.set("tts_model", new_tts_model)
-                                settings_mgr.save()
-
-                            eff_tts_model = new_tts_model or auto_tts
-                            voices = st.session_state.ollama_client.get_model_voices(eff_tts_model)
-                            current_voice = settings_mgr.get("tts_voice", "auto")
-                            voice_choices = ["auto"] + [v for v in voices if v != "auto"]
-                            if current_voice not in voice_choices:
-                                voice_choices.append(current_voice)
-                            persona_v = (
-                                st.session_state.selected_persona.voice.get("voice", "default")
-                                if st.session_state.selected_persona
-                                and isinstance(st.session_state.selected_persona.voice, dict)
-                                else "default"
-                            )
-                            voice_labels = {
-                                v: (f"🎭 Persona ({persona_v})" if v == "auto" else v)
-                                for v in voice_choices
-                            }
-                            new_voice = st.selectbox(
-                                "Voix",
-                                options=voice_choices,
-                                index=voice_choices.index(current_voice),
-                                format_func=lambda v, _vl=voice_labels: _vl.get(v, v),
-                                key="sidebar_tts_voice",
-                            )
-                            if new_voice != current_voice:
-                                settings_mgr.set("tts_voice", new_voice)
-                                settings_mgr.save()
-
-                            curr_autoplay = bool(settings_mgr.get("tts_autoplay", True))
-                            if "sidebar_tts_autoplay" not in st.session_state:
-                                st.session_state["sidebar_tts_autoplay"] = curr_autoplay
-                            new_autoplay = st.toggle(
-                                "Lecture automatique",
-                                key="sidebar_tts_autoplay",
-                            )
-                            if new_autoplay != curr_autoplay:
-                                settings_mgr.set("tts_autoplay", new_autoplay)
-                                settings_mgr.save()
-
-                            curr_skip = bool(settings_mgr.get("tts_skip_actions", True))
-                            new_skip = st.toggle(
-                                "Ignorer les *actions*",
-                                value=curr_skip,
-                                key="sidebar_tts_skip_actions",
-                                help="Ne lit que les dialogues, sans les didascalies entre astérisques.",
-                            )
-                            if new_skip != curr_skip:
-                                settings_mgr.set("tts_skip_actions", new_skip)
-                                settings_mgr.save()
+                    if "sidebar_tts_enabled" not in st.session_state:
+                        st.session_state["sidebar_tts_enabled"] = tts_enabled
+                    new_tts_enabled = st.toggle(
+                        "🔊 Synthèse vocale (TTS)",
+                        key="sidebar_tts_enabled",
+                        on_change=_on_tts_toggle_change,
+                        help=(
+                            "Fait parler le persona via un modèle Ollama vocal (ex. lfm3-omni) "
+                            "ou un serveur TTS local dédié (compatible OpenAI)."
+                        ),
+                    )
+                    if new_tts_enabled:
+                        _render_tts_settings(settings_mgr, speech_models)
 
                     if audio_models:
-                        if speech_models:
-                            st.divider()
+                        st.divider()
                         curr_stt = bool(settings_mgr.get("stt_enabled", True))
                         if "sidebar_stt_enabled" not in st.session_state:
                             st.session_state["sidebar_stt_enabled"] = curr_stt
@@ -1186,7 +1349,7 @@ def render_sidebar():
                                 settings_mgr.save()
 
                         # Fluid voice dialogue toggle (auto-send on stop, no Send button)
-                        if speech_models and audio_models:
+                        if (speech_models or tts_helpers.tts_engine() == ENGINE_EXTERNAL) and audio_models:
                             st.divider()
                             curr_fluid = bool(settings_mgr.get("fluid_voice_mode", False))
                             if "sidebar_fluid_voice_mode" not in st.session_state:
@@ -2087,7 +2250,7 @@ def render_chat():
         if audio_path:
             _render_message_audio(audio_path, autoplay=(audio_path == _autoplay_target))
         elif effective_tts_model and msg_dict.get("content"):
-            if st.button("🔊 Écouter", key=btn_key, help=f"Synthèse vocale via {effective_tts_model}"):
+            if st.button("🔊 Écouter", key=btn_key, help=f"Synthèse vocale via {tts_helpers.tts_engine_label()}"):
                 with st.spinner("🔊 Synthèse vocale..."):
                     try:
                         rel_audio = _synthesize_and_save_audio(
@@ -2539,7 +2702,11 @@ def render_chat():
                         abs_audio = resolve_media_path(audio_rel_path)
                         if abs_audio:
                             with _live_audio_placeholder.container():
-                                st.audio(str(abs_audio), format="audio/wav", autoplay=tts_autoplay)
+                                st.audio(
+                                    str(abs_audio),
+                                    format=audio_mime_for_path(abs_audio),
+                                    autoplay=tts_autoplay,
+                                )
                     elif _live_audio_placeholder is not None:
                         _live_audio_placeholder.empty()
                 except Exception as e:

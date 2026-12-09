@@ -52,11 +52,14 @@ class Persona:
         "update_frequency": 50
     })
 
-    # Voice synthesis (TTS via Ollama Omni / Speech models)
+    # Voice synthesis: "voice" is the Ollama voice, "server_voice" the voice on
+    # an external TTS server, "lexicon" maps words to the form to pronounce
     voice: Dict = field(default_factory=lambda: {
         "enabled": True,
         "voice": "default",
         "skip_actions": True,
+        "server_voice": "",
+        "lexicon": {},
     })
 
     # Content sections (from Markdown)

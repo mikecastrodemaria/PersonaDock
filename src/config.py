@@ -60,6 +60,11 @@ LOG_LEVEL = _env("LOG_LEVEL", "INFO")
 OLLAMA_BASE_URL = _env("OLLAMA_ENDPOINT", "http://127.0.0.1:11434")
 OLLAMA_TIMEOUT = int(_env("OLLAMA_TIMEOUT", "30"))  # seconds
 
+# External TTS server (OpenAI-compatible /v1/audio/speech), optional.
+# Empty = voice synthesis goes through Ollama unless set in the UI.
+TTS_BASE_URL = _env("TTS_ENDPOINT", "")
+TTS_TIMEOUT = int(_env("TTS_TIMEOUT", "90"))  # seconds
+
 # Chat
 MAX_HISTORY_MESSAGES = 20
 DEFAULT_TEMPERATURE = 0.7
@@ -115,7 +120,7 @@ MOOD_DISPLAY_NAMES = {
 
 # App
 APP_TITLE = "PersonaDock"
-APP_VERSION = "1.5.1"
+APP_VERSION = "1.6.0"
 PAGE_ICON = "🎭"
 DEFAULT_PERSONA_ID = "camille_moreau_001"
 

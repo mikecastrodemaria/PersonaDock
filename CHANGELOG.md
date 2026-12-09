@@ -7,6 +7,39 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ---
 
+## [1.6.0] - 2026-12-09
+
+### 🗣️ Voix : serveur TTS externe et prononciation du français
+
+#### Added
+- **Moteur vocal découplé d'Ollama** (`src/core/tts_client.py`, `src/ui/tts_helpers.py`) — Dans **🎙️ Voix & Audio**, le nouveau réglage **Moteur vocal** permet de choisir **Serveur TTS** : n'importe quel serveur local compatible OpenAI (`POST /v1/audio/speech`), par exemple Kokoro-FastAPI. Le modèle de chat reste libre. **Ollama reste le moteur par défaut**
+  - Réglages : **URL du serveur TTS** (ou `TTS_ENDPOINT` dans `.env`), **Modèle**, **Voix disponibles** (saisie manuelle), **Voix**
+  - Bouton **🔌 Tester le serveur TTS** : liste les voix et modèles annoncés par le serveur et joue un extrait en français
+  - Découverte des voix au mieux (`/v1/audio/voices`, `/v1/voices`, `/voices`) ; le format audio est détecté dans la réponse (WAV, MP3, Ogg, FLAC, AAC)
+  - Le panneau **🎙️ Voix & Audio** s'affiche désormais même sans modèle vocal Ollama
+- **Voix serveur par persona** — Champ **Voix serveur TTS** dans l'éditeur de persona (`voice.server_voice`), à côté de la **Voix Ollama** : les noms de voix diffèrent d'un serveur à l'autre
+- **Normalisation du français avant synthèse** (`src/core/fr_normalizer.py`, sans dépendance réseau) — Interrupteur **Prononciation française**, actif par défaut, ignoré pour les échanges en anglais :
+  - nombres et décimales (« 1 200 » → « mille deux cents »), ordinaux (« 1er », « XXIe siècle »)
+  - montants (« 49 € » → « quarante-neuf euros », « 49,90 € », « 10 k€ », « 49€/mois »), pourcentages (« -20 % »)
+  - heures (« 14h30 », « 24h/24 »), dates (« 12/03/2025 »), notes et fractions (« 9/10 », « 1/3 »), téléphones
+  - unités (km, kg, m², min, Go, °C…), abréviations (M., Mme, etc., c.-à-d., RDV, svp, HT, TTC, B2B…)
+  - sigles épelés (« TVA » → « té vé a », « SNCF ») ; les acronymes prononcés (OTAN, SMIC…) et les chiffres romains sont laissés tels quels
+- **Lexique de prononciation** — `mot = prononciation`, une entrée par ligne, mots entiers, casse ignorée ; la forme saisie est envoyée telle quelle à la voix
+  - lexique global : **🎙️ Voix & Audio → 📖 Lexique & aperçu**
+  - lexique par persona : **Éditeur de persona → 📖 Lexique de prononciation** (`voice.lexicon`), prioritaire sur le global
+  - aperçu en direct du texte envoyé à la voix, dans les deux panneaux
+- **README** — Configuration du serveur TTS et comparatif des serveurs utilisables en français, avec leurs licences (vérifié le 2026-12-09)
+
+#### Changed
+- `OllamaClient.prepare_text_for_tts()` — Nouveaux paramètres `normalize_fr` et `lexicon` (comportement inchangé sans eux)
+- `_get_effective_tts_model`, `_resolve_tts_voice` et `_synthesize_and_save_audio` (`src/main.py`) tiennent compte du moteur actif ; le bouton **▶️ Tester** de l'éditeur de persona aussi
+- **Mode cloud** — L'URL du serveur TTS passe par `validate_public_url` à la saisie, au test et à chaque synthèse ; redirections non suivies ; le `TTS_ENDPOINT` de l'hôte n'est jamais proposé aux visiteurs
+
+#### Tests
+- 146 nouveaux tests (`test_fr_normalizer.py`, `test_tts_client.py`, 2 dans `test_cloud_mode.py`) — **265/271 passing** (6 échecs antérieurs non liés)
+
+---
+
 ## [1.5.1] - 2026-12-09
 
 ### ☁️ Mode cloud : démo publique sûre sur Streamlit Community Cloud

@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Dict, List
 from .models import Persona, LoreEntry
 from .validator import validate_persona_frontmatter
+from core.fr_normalizer import clean_lexicon
 
 
 class PersonaParser:
@@ -57,6 +58,8 @@ class PersonaParser:
             'enabled': raw_voice.get('enabled', True),
             'voice': raw_voice.get('voice', 'default') or 'default',
             'skip_actions': raw_voice.get('skip_actions', True),
+            'server_voice': str(raw_voice.get('server_voice') or ''),
+            'lexicon': clean_lexicon(raw_voice.get('lexicon')),
         }
 
         # Create Persona object
@@ -213,7 +216,11 @@ class PersonaParser:
             'version': persona.version,
             'avatar': persona.avatar,
             'mood_detection': persona.mood_detection,
-            'voice': persona.voice,
+            # Empty optional voice keys are left out to keep persona files tidy
+            'voice': {
+                k: v for k, v in (persona.voice or {}).items()
+                if not (k in ('server_voice', 'lexicon') and not v)
+            },
         }
 
         # Build content

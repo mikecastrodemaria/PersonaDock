@@ -16,6 +16,9 @@ from config import PERSONAS_DIR, DEFAULT_NUM_PREDICT
 from persona.models import Persona
 from persona.manager import PersonaManager
 from core.exceptions import PersonaValidationError, PersonaNotFoundError
+from core.fr_normalizer import clean_lexicon, format_lexicon_text, parse_lexicon_text
+from core.tts_client import detect_audio_format, resolve_voice
+from ui import tts_helpers
 from ui.lorebook_editor import render_lorebook_editor
 from ui.emotion_manager import (
     render_emotion_manager,
@@ -355,39 +358,62 @@ def _render_general_tab(persona: Persona):
     st.markdown("#### 🔊 Voix (TTS)")
     if not isinstance(persona.voice, dict):
         persona.voice = {"enabled": True, "voice": "default", "skip_actions": True}
+    persona.voice.setdefault("server_voice", "")
+    persona.voice["lexicon"] = clean_lexicon(persona.voice.get("lexicon"))
 
     ollama_client = st.session_state.get("ollama_client")
-    available_models = st.session_state.get("available_models", [])
-    speech_models = (
-        ollama_client.find_speech_models(available_models)
-        if ollama_client and available_models
-        else []
-    )
+    speech_models = tts_helpers.ollama_speech_models()
     settings_mgr = st.session_state.get("settings_manager")
     saved_tts_model = settings_mgr.get("tts_model") if settings_mgr else None
-    active_tts_model = (
+    ollama_tts_model = (
         saved_tts_model
         if saved_tts_model in speech_models
         else (speech_models[0] if speech_models else None)
     )
+    engine = tts_helpers.tts_engine()
+    active_tts_model = tts_helpers.effective_tts_model()
 
     available_voices = (
-        ollama_client.get_model_voices(active_tts_model)
-        if ollama_client and active_tts_model
+        ollama_client.get_model_voices(ollama_tts_model)
+        if ollama_client and ollama_tts_model
         else []
     )
     current_voice = persona.voice.get("voice") or "default"
     voice_options = list(dict.fromkeys(["default"] + available_voices + [current_voice]))
 
-    col_voice, col_skip, col_test = st.columns([2, 1.5, 1])
+    col_voice, col_server_voice = st.columns(2)
     with col_voice:
         persona.voice["voice"] = st.selectbox(
-            "Voix du personnage",
+            "Voix Ollama",
             voice_options,
             index=voice_options.index(current_voice),
             key=f"editor_voice_{pid}",
-            help="Voix Ollama utilisée quand la synthèse vocale est en mode Auto.",
+            help="Voix utilisée avec le moteur Ollama quand la voix est sur « Persona ».",
         )
+    with col_server_voice:
+        known_server_voices = tts_helpers.server_voices()
+        current_server_voice = str(persona.voice.get("server_voice") or "")
+        if known_server_voices:
+            server_voice_options = list(dict.fromkeys([""] + known_server_voices + [current_server_voice]))
+            persona.voice["server_voice"] = st.selectbox(
+                "Voix serveur TTS",
+                server_voice_options,
+                index=server_voice_options.index(current_server_voice),
+                format_func=lambda v: v or "(première voix du serveur)",
+                key=f"editor_server_voice_{pid}",
+                help="Voix utilisée avec le moteur « Serveur TTS » (noms propres à ce serveur).",
+            )
+        else:
+            persona.voice["server_voice"] = st.text_input(
+                "Voix serveur TTS",
+                value=current_server_voice,
+                key=f"editor_server_voice_text_{pid}",
+                placeholder="ex. ff_siwis",
+                help="Nom de voix sur le serveur TTS externe. Configure le serveur dans "
+                     "🎙️ Voix & Audio pour obtenir la liste.",
+            ).strip()
+
+    col_skip, col_test = st.columns([2.5, 1])
     with col_skip:
         persona.voice["skip_actions"] = st.toggle(
             "Ignorer `*actions*`",
@@ -396,33 +422,63 @@ def _render_general_tab(persona: Persona):
             help="Ne pas lire à voix haute les didascalies entre astérisques.",
         )
     with col_test:
-        st.markdown("<div style='height: 1.65rem;'></div>", unsafe_allow_html=True)
         test_clicked = st.button(
             "▶️ Tester",
             key=f"editor_voice_test_{pid}",
             disabled=not bool(active_tts_model),
             use_container_width=True,
             help=(
-                f"Écouter un extrait via {active_tts_model}"
+                f"Écouter un extrait via {tts_helpers.tts_engine_label()}"
                 if active_tts_model
-                else "Aucun modèle vocal Ollama (ex. lfm3-omni) détecté."
+                else "Aucun moteur vocal : modèle Ollama vocal (ex. lfm3-omni) ou serveur TTS externe."
             ),
         )
 
-    if test_clicked and active_tts_model and ollama_client:
+    with st.expander("📖 Lexique de prononciation", expanded=bool(persona.voice["lexicon"])):
+        st.caption(
+            "Une entrée par ligne : `mot = prononciation`. Pour les marques et les mots "
+            "anglais mal prononcés. Mots entiers, casse ignorée ; complète le lexique global "
+            "(🎙️ Voix & Audio) et l'emporte sur lui."
+        )
+        lexicon_text = st.text_area(
+            "Lexique du persona",
+            value=format_lexicon_text(persona.voice["lexicon"]),
+            key=f"editor_voice_lexicon_{pid}",
+            height=110,
+            placeholder="iPhone = aïe-fone\nPersonaDock = personna doc",
+            label_visibility="collapsed",
+        )
+        persona.voice["lexicon"] = parse_lexicon_text(lexicon_text)
+        preview_line = st.text_input(
+            "Aperçu de la prononciation",
+            value="Le forfait passe à 49 € par mois, soit -20 %.",
+            key=f"editor_voice_preview_{pid}",
+        )
+        st.caption("Texte envoyé à la voix :")
+        st.code(
+            tts_helpers.spoken_text(
+                preview_line, persona, skip_actions=persona.voice["skip_actions"]
+            ) or "—",
+            language=None,
+            wrap_lines=True,
+        )
+
+    if test_clicked and active_tts_model:
         sample_line = (
             f"Bonjour, je suis {persona.name}. Ravi de discuter avec toi."
             if persona.language in ("fr", "auto", "bilingual")
             else f"Hello, I am {persona.name}. Great to talk with you."
         )
-        with st.spinner(f"🔊 Génération d'un aperçu ({persona.voice['voice']})..."):
+        # The persona's own voice for the active engine (no global override)
+        test_voice = resolve_voice(engine, None, persona.voice, tts_helpers.server_voices())
+        with st.spinner(f"🔊 Génération d'un aperçu ({test_voice or 'voix par défaut'})..."):
             try:
-                preview_wav = ollama_client.text_to_speech(
+                preview_audio = tts_helpers.synthesize(
+                    tts_helpers.spoken_text(sample_line, persona),
+                    voice=test_voice,
                     model=active_tts_model,
-                    text=sample_line,
-                    voice=persona.voice["voice"],
                 )
-                st.audio(preview_wav, format="audio/wav", autoplay=True)
+                st.audio(preview_audio, format=detect_audio_format(preview_audio)[1], autoplay=True)
             except Exception as e:
                 st.error(f"Erreur test vocal : {e}")
 

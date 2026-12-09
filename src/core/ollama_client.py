@@ -8,6 +8,7 @@ import requests
 from pathlib import Path
 from typing import Dict, List, Optional, Generator, Union
 from .exceptions import OllamaConnectionError, OllamaAPIError
+from .fr_normalizer import normalize_french, apply_lexicon
 from .logger import get_logger
 
 _log = get_logger(__name__)
@@ -486,8 +487,17 @@ class OllamaClient:
         return bytes(buf)
 
     @staticmethod
-    def prepare_text_for_tts(text: str, skip_actions: bool = True) -> str:
+    def prepare_text_for_tts(
+        text: str,
+        skip_actions: bool = True,
+        normalize_fr: bool = False,
+        lexicon: Optional[Dict[str, str]] = None,
+    ) -> str:
         """Clean roleplay text before sending it to text-to-speech.
+
+        ``normalize_fr`` rewrites numbers, amounts, times, abbreviations and
+        acronyms the way they are spoken in French (see ``core.fr_normalizer``);
+        ``lexicon`` maps words to the form to pronounce and applies either way.
 
         - Removes system notices like ``*[Génération interrompue]*``
         - Preserves ``**bold**`` spoken emphasis (removes only the markdown stars)
@@ -518,6 +528,10 @@ class OllamaClient:
         cleaned = re.sub(r"[«»\"“”]", "", cleaned)
         # Collapse whitespace
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if normalize_fr:
+            cleaned = normalize_french(cleaned, lexicon=lexicon)
+        elif lexicon:
+            cleaned = apply_lexicon(cleaned, lexicon)
         return cleaned
 
     def text_to_speech(

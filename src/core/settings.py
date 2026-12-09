@@ -116,6 +116,13 @@ DEFAULT_SETTINGS = {
     'tts_voice': 'auto',  # 'auto' = persona default, or explicit voice name
     'tts_autoplay': True,
     'tts_skip_actions': True,
+    'tts_engine': 'ollama',  # 'ollama' (Omni model) or 'external' (OpenAI-compatible TTS server)
+    'tts_server_url': None,  # None = config.TTS_BASE_URL (.env TTS_ENDPOINT)
+    'tts_server_model': 'kokoro',  # model name sent to the external TTS server
+    'tts_server_voices': '',  # manual voice list (comma separated) when the server lists none
+    'tts_server_voice': 'auto',  # 'auto' = persona's server voice, or explicit voice name
+    'tts_normalize_fr': True,  # spell out numbers, amounts, times, acronyms before synthesis
+    'tts_lexicon': {},  # global pronunciation lexicon (word -> spoken form)
     'stt_enabled': True,
     'stt_model': None,  # None = auto-pick active or first audio-capable model
     'fluid_voice_mode': False,  # Auto-send voice dialogue (no Send button)
