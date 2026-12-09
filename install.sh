@@ -41,15 +41,15 @@ fi
 echo ""
 echo -e "${YELLOW}[2/3] Creating virtual environment...${NC}"
 if [ -d "venv" ]; then
-    echo -e "${GREEN}✓ Virtual environment already exists${NC}"
-else
-    $PYTHON_CMD -m venv venv
-    if [ $? -ne 0 ]; then
-        echo -e "${RED}✗ Failed to create virtual environment!${NC}"
-        exit 1
-    fi
-    echo -e "${GREEN}✓ Virtual environment created${NC}"
+    echo -e "${YELLOW}⚠ Existing virtual environment found — recreating to ensure clean state...${NC}"
+    rm -rf venv
 fi
+$PYTHON_CMD -m venv venv
+if [ $? -ne 0 ]; then
+    echo -e "${RED}✗ Failed to create virtual environment!${NC}"
+    exit 1
+fi
+echo -e "${GREEN}✓ Virtual environment created${NC}"
 
 # Activate and install dependencies
 echo ""

@@ -35,8 +35,8 @@ mood_detection:
   update_frequency: 50
 name: Lukas Weber
 num_predict: 1024
-temperature: 0.88
-top_p: 0.95
+temperature: 0.68
+top_p: 0.85
 type: roleplay
 version: '1.0'
 ---

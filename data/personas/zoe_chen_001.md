@@ -34,8 +34,8 @@ mood_detection:
   sensitivity: 0.7
   update_frequency: 50
 name: Zoé Chen
-temperature: 0.95
-top_p: 0.95
+temperature: 0.75
+top_p: 0.85
 type: roleplay
 version: '1.0'
 ---

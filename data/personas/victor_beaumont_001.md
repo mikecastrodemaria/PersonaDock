@@ -3,8 +3,8 @@ id: victor_beaumont_001
 name: Victor Beaumont
 type: roleplay
 model_preference: null
-temperature: 0.85
-top_p: 0.95
+temperature: 0.65
+top_p: 0.85
 language: fr
 created_at: 2026-03-27T10:00:00Z
 version: 1.0

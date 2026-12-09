@@ -34,8 +34,8 @@ mood_detection:
   sensitivity: 0.7
   update_frequency: 50
 name: NEXUS-7
-temperature: 0.75
-top_p: 0.9
+temperature: 0.55
+top_p: 0.8
 type: assistant
 version: '1.0'
 ---

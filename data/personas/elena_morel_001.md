@@ -3,8 +3,8 @@ id: elena_morel_001
 name: Éléna Morel
 type: roleplay
 model_preference: null
-temperature: 0.9
-top_p: 0.95
+temperature: 0.7
+top_p: 0.85
 language: fr
 created_at: 2026-03-27T10:00:00Z
 version: 1.0

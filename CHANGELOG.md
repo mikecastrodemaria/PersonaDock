@@ -32,6 +32,8 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 #### Changed
 - **Cadrage roleplay** (`src/conversation/context_builder.py`) — En anglais quand la langue effective est l'anglais ; la consigne générique « 1 à 3 phrases max » n'est ajoutée que pour les personas à réponses courtes (`num_predict` ≤ 600 ou défaut)
 - **`OllamaClient.chat()`** — Nouveaux paramètres `response_format` (JSON / schéma) et `timeout`
+- **7 personas inclus** — `temperature` et `top_p` abaissés (≈ −0,2 / −0,1) pour des réponses plus stables
+- **`install.sh`** — Recrée le venv s'il existe déjà, pour repartir d'un état propre
 - **Compression mémoire** — Délai porté à 90 s pour l'appel de résumé (30 s faisait retomber les gros modèles sur le résumé extractif)
 
 #### Tests

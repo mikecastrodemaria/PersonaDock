@@ -3,8 +3,8 @@ id: camille_moreau_001
 name: Camille Moreau
 type: roleplay
 model_preference: null
-temperature: 0.87
-top_p: 0.94
+temperature: 0.67
+top_p: 0.84
 num_predict: 1024
 created_at: '2026-03-31T00:00:00+00:00'
 version: '1.0'
