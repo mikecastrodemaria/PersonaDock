@@ -41,6 +41,18 @@ DB_PATH = PROJECT_ROOT / _env("DATABASE_PATH", "data/personadock.db")
 SETTINGS_PATH = DATA_DIR / "user_settings.json"
 LOGS_DIR = PROJECT_ROOT / "logs"
 
+# Cloud mode: public multi-visitor deployment (Streamlit Community Cloud).
+# Each visitor then gets private in-memory conversations and settings, and
+# everything that writes to shared disk (persona editor, logs, profile avatar)
+# is hidden. Force with PERSONADOCK_CLOUD_MODE=1 / 0.
+def _detect_cloud_mode() -> bool:
+    flag = os.environ.get("PERSONADOCK_CLOUD_MODE")
+    if flag is not None and flag.strip() != "":
+        return flag.strip().lower() in ("1", "true", "yes", "on")
+    return str(PROJECT_ROOT).startswith("/mount/src/") or os.environ.get("HOSTNAME") == "streamlit"
+
+CLOUD_MODE = _detect_cloud_mode()
+
 # Logging
 LOG_LEVEL = _env("LOG_LEVEL", "INFO")
 
@@ -103,7 +115,7 @@ MOOD_DISPLAY_NAMES = {
 
 # App
 APP_TITLE = "PersonaDock"
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.5.1"
 PAGE_ICON = "🎭"
 DEFAULT_PERSONA_ID = "camille_moreau_001"
 

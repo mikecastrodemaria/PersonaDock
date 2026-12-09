@@ -7,6 +7,26 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ---
 
+## [1.5.1] - 2026-12-09
+
+### ☁️ Mode cloud : démo publique sûre sur Streamlit Community Cloud
+
+#### Added
+- **Mode cloud** (`config.CLOUD_MODE`) — Détecté automatiquement sur Streamlit Community Cloud, ou forcé par `PERSONADOCK_CLOUD_MODE=1` (secret ou variable d'environnement)
+  - Base SQLite et réglages **en mémoire, propres à chaque visiteur** : aucune conversation partagée, rien n'est conservé à la fermeture de la session
+  - **Éditeur de personas**, **panneau Debug** (logs) et **upload d'avatar de profil** masqués (ils écrivent sur le disque commun) ; onglet **ℹ️ À propos** à la place de l'éditeur
+  - Pas de test de connexion Ollama automatique au démarrage
+- **Garde d'URL sortante** (`src/core/url_guard.py`) — En mode cloud, l'URL Ollama doit être en https et résoudre vers une adresse publique ; adresses privées, locales et de métadonnées refusées, redirections non suivies
+
+#### Changed
+- `Database(None)` et `SettingsManager(None)` — fonctionnement en mémoire
+- Bandeau du mode démo et réponses scénarisées reformulés : ils ne renvoient plus vers un Ollama « local » injoignable depuis le cloud
+
+#### Tests
+- 13 nouveaux tests (`test_cloud_mode.py`) — **119/125 passing** (6 échecs antérieurs non liés)
+
+---
+
 ## [1.5.0] - 2026-12-09
 
 ### 📊 Tests marketing : Débrief, Export, Panel & fiabilité du contexte

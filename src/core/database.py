@@ -11,12 +11,13 @@ from .exceptions import DatabaseError
 class Database:
     """SQLite database wrapper for conversations and messages"""
 
-    def __init__(self, db_path: Path):
+    def __init__(self, db_path: Optional[Path]):
         """
         Initialize database connection
 
         Args:
-            db_path: Path to SQLite database file
+            db_path: Path to SQLite database file, or None for a private
+                in-memory database (one per visitor on the public deployment)
         """
         self.db_path = db_path
         self.connection: Optional[sqlite3.Connection] = None
@@ -25,11 +26,12 @@ class Database:
         """Open database connection and create schema if needed"""
         try:
             # Ensure parent directory exists
-            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            if self.db_path is not None:
+                self.db_path.parent.mkdir(parents=True, exist_ok=True)
 
             # Connect to database
             self.connection = sqlite3.connect(
-                str(self.db_path),
+                str(self.db_path) if self.db_path is not None else ":memory:",
                 check_same_thread=False  # Allow multi-threaded access (Streamlit)
             )
             self.connection.row_factory = sqlite3.Row  # Enable column access by name
@@ -231,7 +233,10 @@ class Database:
         stats['messages'] = cursor.fetchone()[0]
 
         # Database size
-        stats['size_bytes'] = self.db_path.stat().st_size if self.db_path.exists() else 0
+        stats['size_bytes'] = (
+            self.db_path.stat().st_size
+            if self.db_path is not None and self.db_path.exists() else 0
+        )
         stats['size_mb'] = stats['size_bytes'] / (1024 * 1024)
 
         return stats

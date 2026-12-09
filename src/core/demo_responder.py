@@ -136,7 +136,7 @@ class DemoResponder:
         return (
             "*Je traite ton message avec une attention analytique et calme.* "
             "\"Bien reçu. Je fonctionne actuellement en **Mode Démo** (Ollama local non connecté). "
-            "Connecte ton serveur Ollama dans la sidebar pour dialoguer avec tes modèles locaux en Vision et Voix.\""
+            "Avec un serveur Ollama connecté, tu peux dialoguer avec tes modèles locaux en Vision et Voix.\""
         )
 
     @staticmethod
@@ -157,7 +157,7 @@ class DemoResponder:
             return (
                 f"*Une lueur concentrée traverse son regard à l'évocation de {joined}.* "
                 f"\"Entrée(s) lorebook déclenchée(s) : **{joined}**. "
-                "Connecte Ollama dans la sidebar pour discuter en direct avec ton modèle local.\""
+                "Avec Ollama connecté, tu discutes en direct avec ton propre modèle.\""
             )
         return (
             f"*Un sourire amical et calme accompagne la réponse de {persona.name}.* "

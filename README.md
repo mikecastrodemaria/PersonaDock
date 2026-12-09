@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.43+-red.svg)](https://streamlit.io)
 [![Ollama](https://img.shields.io/badge/Ollama-Local-green.svg)](https://ollama.ai)
-[![Version](https://img.shields.io/badge/Version-1.5.0-success.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.5.1-success.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey.svg)](LICENSE)
 
 ## 🎯 What is PersonaDock?
@@ -144,7 +144,12 @@ The app opens automatically at `http://localhost:8501`
 PersonaDock runs out-of-the-box on [Streamlit Community Cloud](https://share.streamlit.io):
 1. Point Streamlit Cloud to `mikecastrodemaria/PersonaDock` with main file **`src/main.py`**.
 2. Visitors immediately land in **Interactive Demo Mode** with **Camille Moreau** (default) and **NEXUS-7** (both shipped with their 24 mood portraits).
-3. Users can also connect their own local Ollama instance from the sidebar **URL Ollama** field (e.g. via `cloudflared tunnel --url http://localhost:11434`).
+3. Users can also connect their own Ollama instance from the sidebar **URL Ollama** field through a public **https** tunnel (e.g. `cloudflared tunnel --url http://localhost:11434`).
+
+**Cloud mode** is detected automatically on Streamlit Community Cloud (or forced with the secret / env var `PERSONADOCK_CLOUD_MODE = "1"`). It makes the app safe to open to the public:
+- each visitor gets private, in-memory conversations and settings — nothing is shared or kept after the session
+- the Persona Editor, the debug log panel and the profile avatar upload (all backed by shared disk) are hidden
+- the Ollama URL must be a public https host; private, loopback and link-local addresses are refused and redirects are not followed
 
 ### 🌊 Progressive Streaming
 - **Token-by-token** display with cursor effect
@@ -181,7 +186,7 @@ pytest tests/ --cov=src --cov-report=html
 
 ## 🏗️ Project Status
 
-**Version**: v1.5.0 — 2026-12-09
+**Version**: v1.5.1 — 2026-12-09
 
 **Implemented**:
 - [x] Foundation — Ollama + basic chat
@@ -213,6 +218,7 @@ pytest tests/ --cov=src --cov-report=html
 - [x] Conversation export — Markdown / CSV
 - [x] Panel mode — one message, several personas, comparative report
 - [x] Reproducible runs — generation seed + per-reply settings trace
+- [x] Cloud mode — per-visitor isolation and locked-down UI for the public demo
 
 **Upcoming**:
 - [ ] SQL indexes (performance on large DB)

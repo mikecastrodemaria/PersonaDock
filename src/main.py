@@ -33,6 +33,7 @@ from config import (
     MOOD_DETECTION_ENABLED,
     LOGS_DIR,
     LOG_LEVEL,
+    CLOUD_MODE,
     ensure_data_dirs
 )
 from core.logger import setup_logging, get_logger
@@ -44,6 +45,7 @@ from mood_detector import detect_mood
 from core.ollama_client import OllamaClient
 from core.database import Database
 from core.settings import SettingsManager
+from core.url_guard import validate_public_url
 from core.media_manager import save_chat_image, save_chat_audio, resolve_media_path
 from core.demo_responder import DemoResponder, get_welcome_message
 from core.exceptions import (
@@ -534,17 +536,20 @@ def init_session_state():
     """Initialize Streamlit session state"""
     # Initialize settings manager first so saved Ollama endpoint is available
     if "settings_manager" not in st.session_state:
-        st.session_state.settings_manager = SettingsManager(SETTINGS_PATH)
+        st.session_state.settings_manager = SettingsManager(None if CLOUD_MODE else SETTINGS_PATH)
 
     if "ollama_client" not in st.session_state:
         saved_url = st.session_state.settings_manager.get("ollama_base_url") or OLLAMA_BASE_URL
         st.session_state.ollama_client = OllamaClient(saved_url)
+        if CLOUD_MODE:
+            st.session_state.ollama_client._request_kwargs = {"allow_redirects": False}
 
     if "persona_manager" not in st.session_state:
         st.session_state.persona_manager = PersonaManager(PERSONAS_DIR)
 
     if "database" not in st.session_state:
-        db = Database(DB_PATH)
+        # Public deployment: private in-memory database per visitor
+        db = Database(None if CLOUD_MODE else DB_PATH)
         db.connect()
         st.session_state.database = db
 
@@ -654,7 +659,7 @@ def load_saved_settings():
     settings = st.session_state.settings_manager
 
     # Auto-test Ollama connection if enabled
-    if settings.get('auto_test_connection', True):
+    if settings.get('auto_test_connection', True) and not CLOUD_MODE:
         connected = st.session_state.ollama_client.test_connection()
         st.session_state.ollama_connected = connected
 
@@ -726,6 +731,8 @@ def render_sidebar():
         # Header
         st.title(f"{PAGE_ICON} {APP_TITLE}")
         st.caption(f"v{APP_VERSION}")
+        if CLOUD_MODE:
+            st.caption("☁️ Démo en ligne — session privée, non conservée")
 
         st.divider()
 
@@ -934,12 +941,23 @@ def render_sidebar():
         ).strip().rstrip("/")
 
         if new_endpoint and new_endpoint != current_endpoint:
-            st.session_state.ollama_client.base_url = new_endpoint
-            st.session_state.ollama_client.clear_capabilities_cache()
-            st.session_state.settings_manager.set("ollama_base_url", new_endpoint)
-            st.session_state.settings_manager.save()
+            # Public deployment: the server only talks to public https hosts
+            url_ok, url_reason = validate_public_url(new_endpoint) if CLOUD_MODE else (True, "")
+            if url_ok:
+                st.session_state.ollama_client.base_url = new_endpoint
+                st.session_state.ollama_client.clear_capabilities_cache()
+                st.session_state.settings_manager.set("ollama_base_url", new_endpoint)
+                st.session_state.settings_manager.save()
+            else:
+                st.error(url_reason)
 
-        if st.button("🔌 Connecter / Tester", use_container_width=True):
+        connect_clicked = st.button("🔌 Connecter / Tester", use_container_width=True)
+        if connect_clicked and CLOUD_MODE:
+            url_ok, url_reason = validate_public_url(st.session_state.ollama_client.base_url)
+            if not url_ok:
+                st.error(url_reason)
+                connect_clicked = False
+        if connect_clicked:
             with st.spinner("Connexion à Ollama..."):
                 st.session_state.ollama_client.clear_capabilities_cache()
                 connected = st.session_state.ollama_client.test_connection()
@@ -967,6 +985,11 @@ def render_sidebar():
             st.info("🎭 Mode Démo (Ollama hors-ligne)")
             with st.expander("💡 Utiliser ton Ollama local", expanded=False):
                 st.caption(
+                    "**Démo en ligne :** le serveur ne voit pas l'Ollama de ton ordinateur. "
+                    "Expose-le via un tunnel https (ex. "
+                    "`cloudflared tunnel --url http://localhost:11434`) et colle l'URL "
+                    "ci-dessus. Tes messages transitent alors par ce tunnel."
+                    if CLOUD_MODE else
                     "**En local :** lance `ollama serve` puis `./start.sh`.\n\n"
                     "**Depuis Streamlit Cloud :** expose ton Ollama local via "
                     "Cloudflare Tunnel (`cloudflared tunnel --url http://localhost:11434`) "
@@ -1201,36 +1224,37 @@ def render_sidebar():
                 st.session_state.settings_manager.set('user_name', new_user_name)
                 st.session_state.settings_manager.save()
 
-            # User avatar upload
-            user_avatar_rel = st.session_state.settings_manager.get('user_avatar', None)
-            if user_avatar_rel:
-                user_avatar_abs = DATA_DIR / user_avatar_rel
-                if user_avatar_abs.exists():
-                    st.image(str(user_avatar_abs), width=120, caption="Avatar actuel")
+            if not CLOUD_MODE:  # writes to shared disk
+                # User avatar upload
+                user_avatar_rel = st.session_state.settings_manager.get('user_avatar', None)
+                if user_avatar_rel:
+                    user_avatar_abs = DATA_DIR / user_avatar_rel
+                    if user_avatar_abs.exists():
+                        st.image(str(user_avatar_abs), width=120, caption="Avatar actuel")
 
-            user_avatar_file = st.file_uploader(
-                "Changer mon avatar",
-                type=AVATAR_ALLOWED_EXTENSIONS,
-                key="user_avatar_upload",
-            )
-            if user_avatar_file:
-                try:
-                    from ui.emotion_manager import save_avatar_image
-                    rel_path = save_avatar_image("_user_profile", "default", user_avatar_file)
-                    st.session_state.settings_manager.set('user_avatar', rel_path)
-                    st.session_state.settings_manager.save()
-                    st.success("Avatar mis à jour !")
-                    st.rerun()
-                except ValueError as e:
-                    st.error(str(e))
+                user_avatar_file = st.file_uploader(
+                    "Changer mon avatar",
+                    type=AVATAR_ALLOWED_EXTENSIONS,
+                    key="user_avatar_upload",
+                )
+                if user_avatar_file:
+                    try:
+                        from ui.emotion_manager import save_avatar_image
+                        rel_path = save_avatar_image("_user_profile", "default", user_avatar_file)
+                        st.session_state.settings_manager.set('user_avatar', rel_path)
+                        st.session_state.settings_manager.save()
+                        st.success("Avatar mis à jour !")
+                        st.rerun()
+                    except ValueError as e:
+                        st.error(str(e))
 
-            if user_avatar_rel:
-                if st.button("🗑️ Supprimer mon avatar", key="remove_user_avatar"):
-                    from ui.emotion_manager import remove_avatar_image
-                    remove_avatar_image("_user_profile", "default")
-                    st.session_state.settings_manager.set('user_avatar', None)
-                    st.session_state.settings_manager.save()
-                    st.rerun()
+                if user_avatar_rel:
+                    if st.button("🗑️ Supprimer mon avatar", key="remove_user_avatar"):
+                        from ui.emotion_manager import remove_avatar_image
+                        remove_avatar_image("_user_profile", "default")
+                        st.session_state.settings_manager.set('user_avatar', None)
+                        st.session_state.settings_manager.save()
+                        st.rerun()
 
         # === SETTINGS ===
         with st.expander("⚙️ Settings", expanded=False):
@@ -1384,57 +1408,58 @@ def render_sidebar():
                 else:
                     st.caption("ℹ️ No lorebook entries matched")
 
-        # === DEBUG PANEL ===
-        with st.expander("🐛 Debug", expanded=False):
-            st.caption(f"**Log level:** {LOG_LEVEL}")
-            log_file = LOGS_DIR / "personadock.log"
-            if log_file.exists():
-                st.caption(f"**Log file:** `{log_file}`")
-                col_log1, col_log2 = st.columns(2)
-                with col_log1:
-                    if st.button("📋 Voir les logs", key="debug_view_logs", use_container_width=True):
-                        try:
-                            lines = log_file.read_text(encoding="utf-8").splitlines()
-                            st.session_state["_debug_logs"] = "\n".join(lines[-50:])
-                        except Exception:
-                            st.session_state["_debug_logs"] = "Impossible de lire le fichier log."
-                with col_log2:
-                    if st.button("🗑️ Vider les logs", key="debug_clear_logs", use_container_width=True):
-                        try:
-                            log_file.write_text("", encoding="utf-8")
-                            st.session_state.pop("_debug_logs", None)
-                            st.success("Logs vidés.")
-                        except Exception as e:
-                            st.error(str(e))
-                if st.session_state.get("_debug_logs"):
-                    st.code(st.session_state["_debug_logs"], language=None)
-            else:
-                st.caption("Aucun fichier log pour l'instant.")
-
-            # Current prompt debug
-            if st.session_state.get("injected_lore_debug") is not None:
-                st.divider()
-                st.caption(f"**Lore injecté :** {len(st.session_state.injected_lore_debug)} entrée(s)")
-            if st.session_state.get("selected_model"):
-                caps_dbg = _get_model_capabilities(st.session_state.selected_model)
-                st.caption(f"**Capacités modèle :** {', '.join(caps_dbg) if caps_dbg else 'aucune'}")
-            if st.session_state.get("current_mood"):
-                st.caption(f"**Humeur courante :** {st.session_state.current_mood}")
-            if st.session_state.get("messages"):
-                tc_raw = ContextBuilder.estimate_token_count(st.session_state.messages)
-                tc_sent = st.session_state.get("last_context_tokens")
-                max_ctx_dbg = int(st.session_state.settings_manager.get("max_context_tokens", 3000))
-                if tc_sent is not None:
-                    st.caption(f"**Contexte envoyé :** ~{tc_sent} / {max_ctx_dbg} tok (brut : ~{tc_raw})")
+        # === DEBUG PANEL === (local only: the log file is shared by all visitors)
+        if not CLOUD_MODE:
+            with st.expander("🐛 Debug", expanded=False):
+                st.caption(f"**Log level:** {LOG_LEVEL}")
+                log_file = LOGS_DIR / "personadock.log"
+                if log_file.exists():
+                    st.caption(f"**Log file:** `{log_file}`")
+                    col_log1, col_log2 = st.columns(2)
+                    with col_log1:
+                        if st.button("📋 Voir les logs", key="debug_view_logs", use_container_width=True):
+                            try:
+                                lines = log_file.read_text(encoding="utf-8").splitlines()
+                                st.session_state["_debug_logs"] = "\n".join(lines[-50:])
+                            except Exception:
+                                st.session_state["_debug_logs"] = "Impossible de lire le fichier log."
+                    with col_log2:
+                        if st.button("🗑️ Vider les logs", key="debug_clear_logs", use_container_width=True):
+                            try:
+                                log_file.write_text("", encoding="utf-8")
+                                st.session_state.pop("_debug_logs", None)
+                                st.success("Logs vidés.")
+                            except Exception as e:
+                                st.error(str(e))
+                    if st.session_state.get("_debug_logs"):
+                        st.code(st.session_state["_debug_logs"], language=None)
                 else:
-                    st.caption(f"**Tokens historique brut :** ~{tc_raw} (budget : {max_ctx_dbg})")
-                if st.session_state.get("current_conversation"):
-                    m_dbg = get_memory_state(st.session_state.current_conversation.options)
-                    if m_dbg["summary"]:
-                        st.caption(
-                            f"**Mémoire compressée :** {m_dbg['summarized_count']} msgs → "
-                            f"~{len(m_dbg['summary']) // 4} tok"
-                        )
+                    st.caption("Aucun fichier log pour l'instant.")
+
+                # Current prompt debug
+                if st.session_state.get("injected_lore_debug") is not None:
+                    st.divider()
+                    st.caption(f"**Lore injecté :** {len(st.session_state.injected_lore_debug)} entrée(s)")
+                if st.session_state.get("selected_model"):
+                    caps_dbg = _get_model_capabilities(st.session_state.selected_model)
+                    st.caption(f"**Capacités modèle :** {', '.join(caps_dbg) if caps_dbg else 'aucune'}")
+                if st.session_state.get("current_mood"):
+                    st.caption(f"**Humeur courante :** {st.session_state.current_mood}")
+                if st.session_state.get("messages"):
+                    tc_raw = ContextBuilder.estimate_token_count(st.session_state.messages)
+                    tc_sent = st.session_state.get("last_context_tokens")
+                    max_ctx_dbg = int(st.session_state.settings_manager.get("max_context_tokens", 3000))
+                    if tc_sent is not None:
+                        st.caption(f"**Contexte envoyé :** ~{tc_sent} / {max_ctx_dbg} tok (brut : ~{tc_raw})")
+                    else:
+                        st.caption(f"**Tokens historique brut :** ~{tc_raw} (budget : {max_ctx_dbg})")
+                    if st.session_state.get("current_conversation"):
+                        m_dbg = get_memory_state(st.session_state.current_conversation.options)
+                        if m_dbg["summary"]:
+                            st.caption(
+                                f"**Mémoire compressée :** {m_dbg['summarized_count']} msgs → "
+                                f"~{len(m_dbg['summary']) // 4} tok"
+                            )
 
         # === ACTIVE CONVERSATION CONFIG ===
         if st.session_state.current_conversation:
@@ -1594,11 +1619,19 @@ def render_chat():
     is_demo_mode = not st.session_state.ollama_connected
 
     if is_demo_mode:
-        st.info(
-            "🎭 **Mode Démo interactif** (Ollama non détecté) — Teste Camille Moreau ou NEXUS-7 "
-            "(24 avatars d'humeur, lorebook, mode Conversation, éditeur). "
-            "Pour tes vrais modèles Vision & Omni, lance Ollama en local ou renseigne son URL dans la sidebar."
-        )
+        if CLOUD_MODE:
+            st.info(
+                "🎭 **Démo en ligne** — Les réponses sont scénarisées : teste Camille Moreau ou NEXUS-7 "
+                "(24 avatars d'humeur, lorebook, mode Conversation). Tes échanges restent dans ta session "
+                "et disparaissent quand tu la fermes. Le chat réel, le débrief et le panel demandent "
+                "un modèle Ollama (installation locale, ou tunnel https dans la sidebar)."
+            )
+        else:
+            st.info(
+                "🎭 **Mode Démo interactif** (Ollama non détecté) — Teste Camille Moreau ou NEXUS-7 "
+                "(24 avatars d'humeur, lorebook, mode Conversation, éditeur). "
+                "Pour tes vrais modèles Vision & Omni, lance Ollama en local ou renseigne son URL dans la sidebar."
+            )
     elif not st.session_state.selected_model:
         st.warning("⚠️ **Select a model first** (sidebar →)")
         return
@@ -2580,7 +2613,11 @@ def main():
     # Layout: sidebar + main content with tabs
     render_sidebar()
 
-    tab_chat, tab_panel, tab_editor = st.tabs(["💬 Chat", "👥 Panel", "🎨 Persona Editor"])
+    if CLOUD_MODE:
+        # Public deployment: personas live on shared disk, so the editor is not exposed
+        tab_chat, tab_panel, tab_about = st.tabs(["💬 Chat", "👥 Panel", "ℹ️ À propos"])
+    else:
+        tab_chat, tab_panel, tab_editor = st.tabs(["💬 Chat", "👥 Panel", "🎨 Persona Editor"])
 
     with tab_chat:
         render_chat()
@@ -2588,8 +2625,20 @@ def main():
     with tab_panel:
         render_panel()
 
-    with tab_editor:
-        render_persona_editor()
+    if CLOUD_MODE:
+        with tab_about:
+            st.subheader("ℹ️ À propos de cette démo")
+            st.markdown(
+                f"**PersonaDock v{APP_VERSION}** — personas dynamiques pour tester des dialogues "
+                "et des messages marketing avec des modèles locaux (Ollama).\n\n"
+                "- Cette démo en ligne tourne sans modèle : les réponses sont scénarisées.\n"
+                "- Chaque visiteur a sa propre session ; rien n'est conservé à la fermeture.\n"
+                "- L'éditeur de personas, les avatars personnalisés, la voix, le débrief et le panel "
+                "sont disponibles dans la version installée en local."
+            )
+    else:
+        with tab_editor:
+            render_persona_editor()
 
 
 if __name__ == "__main__":

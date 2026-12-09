@@ -53,6 +53,10 @@ class OllamaClient:
         self.timeout = timeout
         self._capabilities_cache: Dict[str, List[str]] = {}
         self._voices_cache: Dict[str, List[str]] = {}
+        # Extra kwargs for every HTTP call. The public deployment sets
+        # {"allow_redirects": False} so a validated URL cannot bounce the
+        # server to an internal address.
+        self._request_kwargs: Dict = {}
 
     def test_connection(self) -> bool:
         """
@@ -64,6 +68,7 @@ class OllamaClient:
         try:
             response = requests.get(
                 f"{self.base_url}/api/tags",
+                **self._request_kwargs,
                 timeout=5
             )
             ok = response.status_code == 200
@@ -87,6 +92,7 @@ class OllamaClient:
         try:
             response = requests.get(
                 f"{self.base_url}/api/tags",
+                **self._request_kwargs,
                 timeout=self.timeout
             )
             response.raise_for_status()
@@ -117,6 +123,7 @@ class OllamaClient:
         try:
             response = requests.post(
                 f"{self.base_url}/api/show",
+                **self._request_kwargs,
                 json={"model": model_name},
                 timeout=10,
             )
@@ -330,6 +337,7 @@ class OllamaClient:
         try:
             response = requests.post(
                 f"{self.base_url}/api/chat",
+                **self._request_kwargs,
                 json=payload,
                 timeout=None if stream else (timeout or self.timeout),  # No timeout for streaming
                 stream=stream
@@ -545,6 +553,7 @@ class OllamaClient:
         try:
             response = requests.post(
                 f"{self.base_url}/v1/audio/speech",
+                **self._request_kwargs,
                 json=payload,
                 timeout=max(self.timeout, 90),
             )
@@ -580,6 +589,7 @@ class OllamaClient:
         try:
             response = requests.post(
                 f"{self.base_url}/v1/audio/transcriptions",
+                **self._request_kwargs,
                 files={"file": (filename, audio_bytes, mime_type)},
                 data={"model": model},
                 timeout=max(self.timeout, 60),

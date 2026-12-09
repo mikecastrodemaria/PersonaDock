@@ -9,12 +9,13 @@ from datetime import datetime
 class SettingsManager:
     """Manage user settings persistence"""
 
-    def __init__(self, settings_file: Path):
+    def __init__(self, settings_file: Optional[Path]):
         """
         Initialize settings manager
 
         Args:
-            settings_file: Path to settings JSON file
+            settings_file: Path to settings JSON file, or None to keep the
+                settings in memory only (one set per visitor, never written)
         """
         self.settings_file = settings_file
         self._settings: Dict[str, Any] = {}
@@ -22,7 +23,7 @@ class SettingsManager:
 
     def _load(self):
         """Load settings from file"""
-        if self.settings_file.exists():
+        if self.settings_file is not None and self.settings_file.exists():
             try:
                 with open(self.settings_file, 'r', encoding='utf-8') as f:
                     self._settings = json.load(f)
@@ -34,6 +35,8 @@ class SettingsManager:
 
     def save(self):
         """Save settings to file"""
+        if self.settings_file is None:
+            return
         try:
             # Ensure parent directory exists
             self.settings_file.parent.mkdir(parents=True, exist_ok=True)
