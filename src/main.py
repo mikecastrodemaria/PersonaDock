@@ -46,6 +46,7 @@ from core.ollama_client import OllamaClient
 from core.database import Database
 from core.settings import SettingsManager
 from core.url_guard import validate_public_url
+from utils.speech_format import emphasize_speech
 from core.media_manager import save_chat_image, save_chat_audio, resolve_media_path
 from core.demo_responder import DemoResponder, get_welcome_message
 from core.exceptions import (
@@ -2128,13 +2129,13 @@ def render_chat():
                                 mood=mood, key_suffix=f"norm_{msg_idx}", living=is_latest_asst,
                             )
                         with col_text:
-                            st.markdown(content)
+                            st.markdown(emphasize_speech(content))
                             _render_message_images(images, f"asst_{msg_idx}")
                             _render_tts_control(msg_obj, f"tts_norm_{msg_idx}")
                     else:
                         col_text, col_img = st.columns([5, 1])
                         with col_text:
-                            st.markdown(content)
+                            st.markdown(emphasize_speech(content))
                             _render_message_images(images, f"asst_{msg_idx}")
                             _render_tts_control(msg_obj, f"tts_norm_{msg_idx}")
                         with col_img:
@@ -2143,7 +2144,7 @@ def render_chat():
                                 mood=mood, key_suffix=f"norm_{msg_idx}", living=is_latest_asst,
                             )
                 else:
-                    st.markdown(content)
+                    st.markdown(emphasize_speech(content))
                     _render_message_images(images, f"asst_{msg_idx}")
                     _render_tts_control(msg_obj, f"tts_norm_{msg_idx}")
 
@@ -2422,23 +2423,23 @@ def render_chat():
                                     st.session_state.loaded_model = active_model
                                 full_response += token
                                 st.session_state.partial_response = full_response
-                                response_placeholder.markdown(full_response + "▌")
+                                response_placeholder.markdown(emphasize_speech(full_response) + "▌")
                                 if _detect_repetition(full_response):
                                     full_response += "\n\n*[Répétition détectée — génération arrêtée]*"
                                     break
                             st.session_state.partial_response = None
                             st.session_state.streaming_active = False
-                            response_placeholder.markdown(full_response)
+                            response_placeholder.markdown(emphasize_speech(full_response))
                             return full_response
                         except Exception as e:
                             st.session_state.streaming_active = False
                             st.session_state.partial_response = None
                             st.error(f"Streaming interrupted: {str(e)}")
                             resp = full_response if full_response else "[Streaming error]"
-                            response_placeholder.markdown(resp)
+                            response_placeholder.markdown(emphasize_speech(resp))
                             return resp
                     else:
-                        st.markdown(response_generator)
+                        st.markdown(emphasize_speech(response_generator))
                         return response_generator
 
             _live_audio_placeholder = None

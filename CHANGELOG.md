@@ -19,6 +19,7 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 - **Garde d'URL sortante** (`src/core/url_guard.py`) — En mode cloud, l'URL Ollama doit être en https et résoudre vers une adresse publique ; adresses privées, locales et de métadonnées refusées, redirections non suivies
 
 #### Changed
+- **Paroles en gras** — Dans le chat, les répliques du persona s'affichent en gras ; pensées et actions (`*…*`) restent en italique normal (`src/utils/speech_format.py`, affichage seulement : texte stocké, prompt et TTS inchangés)
 - `Database(None)` et `SettingsManager(None)` — fonctionnement en mémoire
 - Bandeau du mode démo et réponses scénarisées reformulés : ils ne renvoient plus vers un Ollama « local » injoignable depuis le cloud
 
