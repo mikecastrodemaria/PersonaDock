@@ -5,6 +5,7 @@ Display only — the stored message, the prompt sent to the model and the text
 sent to TTS are never changed.
 """
 
+import html
 import re
 
 _ACTION = re.compile(r"(?<!\*)\*(?!\*)[^*\n]+?(?<!\*)\*(?!\*)")
@@ -61,3 +62,22 @@ def emphasize_speech(text: str) -> str:
     if not text or "```" in text or "`" in text or "|" in text:
         return text
     return "\n".join(_format_line(line) for line in text.split("\n"))
+
+
+_HTML_BOLD = re.compile(r"\*\*([^*\n]+?)\*\*")
+_HTML_ITALIC = re.compile(r"(?<!\*)\*(?!\*)([^*\n]+?)(?<!\*)\*(?!\*)")
+
+
+def speech_to_html(text: str, emphasize: bool = True) -> str:
+    """Render a message as safe inline HTML for the Conversation Mode bubbles.
+
+    The text is HTML-escaped first, so nothing a user or a model writes is
+    interpreted as markup; only ``**bold**``, ``*italic*`` and line breaks are
+    turned into tags. With ``emphasize`` the spoken parts are bolded first.
+    """
+    if not text:
+        return ""
+    out = html.escape(emphasize_speech(text) if emphasize else text, quote=False)
+    out = _HTML_BOLD.sub(r"<strong>\1</strong>", out)
+    out = _HTML_ITALIC.sub(r"<em>\1</em>", out)
+    return out.replace("\n", "<br>")

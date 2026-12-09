@@ -20,8 +20,12 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 #### Changed
 - **Paroles en gras** — Dans le chat, les répliques du persona s'affichent en gras ; pensées et actions (`*…*`) restent en italique normal (`src/utils/speech_format.py`, affichage seulement : texte stocké, prompt et TTS inchangés)
+- **Mode Conversation** — Même rendu (paroles en gras, actions en italique) au lieu du texte brut avec astérisques
 - `Database(None)` et `SettingsManager(None)` — fonctionnement en mémoire
 - Bandeau du mode démo et réponses scénarisées reformulés : ils ne renvoient plus vers un Ollama « local » injoignable depuis le cloud
+
+#### Fixed
+- **Mode Conversation** — Le contenu des messages est échappé avant affichage : du HTML saisi par l'utilisateur ou produit par le modèle n'est plus interprété
 
 #### Tests
 - 13 nouveaux tests (`test_cloud_mode.py`) — **119/125 passing** (6 échecs antérieurs non liés)

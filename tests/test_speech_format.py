@@ -1,4 +1,4 @@
-from utils.speech_format import emphasize_speech as f
+from utils.speech_format import emphasize_speech as f, speech_to_html as h
 
 
 def test_action_then_speech():
@@ -44,3 +44,17 @@ def test_punctuation_glued_to_action_stays_outside_bold():
 def test_no_double_star_touching_single_star():
     out = f('*Elle rit*"Ok" dit-elle*puis part*')
     assert '***' not in out
+
+
+def test_html_speech_bold_action_italic():
+    assert h('*Elle sourit.* "Ok."\nEntrez.') == \
+        '<em>Elle sourit.</em> <strong>"Ok."</strong><br><strong>Entrez.</strong>'
+
+
+def test_html_escapes_markup():
+    out = h('<script>alert(1)</script> *<b>x</b>*')
+    assert '<script' not in out and '<b>' not in out and '&lt;script&gt;' in out
+
+
+def test_html_user_message_not_bolded():
+    assert h('Bonjour *vraiment* <i>', emphasize=False) == 'Bonjour <em>vraiment</em> &lt;i&gt;'

@@ -46,7 +46,7 @@ from core.ollama_client import OllamaClient
 from core.database import Database
 from core.settings import SettingsManager
 from core.url_guard import validate_public_url
-from utils.speech_format import emphasize_speech
+from utils.speech_format import emphasize_speech, speech_to_html
 from core.media_manager import save_chat_image, save_chat_audio, resolve_media_path
 from core.demo_responder import DemoResponder, get_welcome_message
 from core.exceptions import (
@@ -2274,7 +2274,7 @@ def render_chat():
                     f"<div style='padding: 10px 14px; "
                     f"background: rgba(255,255,255,0.05); border-radius: 10px; "
                     f"border-left: 3px solid #666; margin-bottom: 12px;'>"
-                    f"{user_msg['content']}</div>",
+                    f"{speech_to_html(user_msg['content'], emphasize=False)}</div>",
                     unsafe_allow_html=True
                 )
                 _render_message_images(user_msg.get("images"), f"conv_usr_{view_idx}")
@@ -2285,7 +2285,7 @@ def render_chat():
                     f"<div style='padding: 10px 14px; "
                     f"background: rgba(255,255,255,0.05); border-radius: 10px; "
                     f"border-right: 3px solid #4a9eff; margin-top: 4px;'>"
-                    f"{asst_msg['content']}</div>",
+                    f"{speech_to_html(asst_msg['content'])}</div>",
                     unsafe_allow_html=True
                 )
                 _render_message_images(asst_msg.get("images"), f"conv_asst_{view_idx}")
