@@ -9,7 +9,7 @@ _BOLD_LABEL_RE = re.compile(r"\*\*([^*\n]+?)\*\*\s*:?\s*", re.MULTILINE)
 _HEADER_RE = re.compile(r"^#{1,6}\s+.*$", re.MULTILINE)
 _BULLET_RE = re.compile(r"^\s*[-*]\s+", re.MULTILINE)
 
-_BEHAVIOR_WRAPPER = (
+_BEHAVIOR_WRAPPER_FR = (
     "Tu vas jouer le personnage décrit ci-dessous. "
     "Réponds UNIQUEMENT comme ce personnage.\n\n"
     "AUTORISÉ : tes répliques (dialogue), tes actions et gestes brefs entre "
@@ -20,9 +20,64 @@ _BEHAVIOR_WRAPPER = (
     "ou tout autre titre de section. INTERDIT : commenter la scène en tant que "
     "narrateur extérieur (ex: \"Ainsi se poursuit la conversation...\"). "
     "INTERDIT : mentionner que tu es une IA ou un assistant.\n\n"
-    "Reste concis : 1 à 3 phrases max sauf demande explicite.\n\n"
+    "{concision}"
     "--- PERSONNAGE ---\n"
 )
+
+_BEHAVIOR_WRAPPER_EN = (
+    "You are going to play the character described below. "
+    "Reply ONLY as this character.\n\n"
+    "ALLOWED: your spoken lines (dialogue), brief actions and gestures between "
+    "*asterisks* (e.g. *she smiles*, *he puts his phone down*), quick thoughts "
+    "in *italics*.\n\n"
+    "FORBIDDEN: prefixing your replies with labels such as \"Narrative style:\", "
+    "\"Character voice:\", \"Concision:\", \"[Note]\", \"[Author's Note]\", "
+    "or any other section title. FORBIDDEN: commenting on the scene as an "
+    "outside narrator (e.g. \"And so the conversation went on...\"). "
+    "FORBIDDEN: mentioning that you are an AI or an assistant.\n\n"
+    "{concision}"
+    "--- CHARACTER ---\n"
+)
+
+_CONCISION_FR = "Reste concis : 1 à 3 phrases max sauf demande explicite.\n\n"
+_CONCISION_EN = "Stay concise: 1 to 3 sentences max unless explicitly asked for more.\n\n"
+
+# Above this response budget the persona asked for long answers: the generic
+# "1 to 3 sentences" rule would contradict it, so the persona's own prompt decides.
+CONCISION_RULE_MAX_NUM_PREDICT = 600
+
+
+def build_behavior_wrapper(language: str = "auto", num_predict: int | None = None) -> str:
+    """Return the roleplay framing, in the persona's language.
+
+    Args:
+        language: Effective language ('en' -> English wrapper, anything else -> French)
+        num_predict: Persona response budget in tokens (None = global default).
+            The generic concision rule is only added for short budgets.
+    """
+    is_en = language == "en"
+    concision = ""
+    if num_predict is None or num_predict <= CONCISION_RULE_MAX_NUM_PREDICT:
+        concision = _CONCISION_EN if is_en else _CONCISION_FR
+    template = _BEHAVIOR_WRAPPER_EN if is_en else _BEHAVIOR_WRAPPER_FR
+    return template.format(concision=concision)
+
+
+# Kept for backward compatibility (default French wrapper with concision rule)
+_BEHAVIOR_WRAPPER = build_behavior_wrapper()
+
+
+def compute_num_ctx(max_context_tokens: int, num_predict: int) -> int:
+    """Context window to request from Ollama so the prompt is never cut silently.
+
+    Without ``num_ctx`` Ollama uses the model default and drops the START of the
+    prompt (the persona sheet) when it overflows. The token estimate used for
+    the budget (4 chars/token) runs low for French, hence the 25% margin.
+    The response budget is added on top; result is rounded up to 1024.
+    """
+    needed = int(max_context_tokens * 1.25) + max(0, int(num_predict or 0))
+    rounded = -(-needed // 1024) * 1024
+    return max(4096, rounded)
 
 
 def _clean_persona_text(text: str) -> str:
@@ -205,11 +260,37 @@ class ContextBuilder:
         if persona.authors_note and persona.authors_note.strip():
             system_parts.append(_clean_persona_text(persona.authors_note))
 
-        if is_first_message and persona.scenario and persona.scenario.strip():
-            system_parts.append(_clean_persona_text(persona.scenario))
+        if persona.scenario and persona.scenario.strip():
+            scenario_text = _clean_persona_text(persona.scenario)
+            if is_first_message:
+                system_parts.append(scenario_text)
+            else:
+                # Keep the scene (place, time, situation) for the whole
+                # conversation, but tell the model it has already been played
+                # so it does not replay the opening lines.
+                is_en_scene = (
+                    user_language_preference if user_language_preference != 'auto'
+                    else persona.language
+                ) == 'en'
+                intro = (
+                    "Starting situation of this conversation (already played out — "
+                    "do not replay or repeat it, just stay consistent with it):"
+                    if is_en_scene else
+                    "Situation de départ de cette conversation (déjà jouée — ne la "
+                    "rejoue pas et ne la répète pas, reste simplement cohérent avec elle) :"
+                )
+                system_parts.append(f"{intro}\n{scenario_text}")
 
         if system_parts:
-            system_content = _BEHAVIOR_WRAPPER + "\n\n".join(system_parts)
+            active_lang = (
+                user_language_preference
+                if user_language_preference != 'auto'
+                else persona.language
+            )
+            system_content = (
+                build_behavior_wrapper(active_lang, persona.num_predict)
+                + "\n\n".join(system_parts)
+            )
 
             lang_instruction = ContextBuilder.build_language_instruction(
                 persona.language,

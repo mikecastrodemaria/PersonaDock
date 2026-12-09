@@ -2,6 +2,7 @@
 
 from typing import List, Optional
 from persona.models import LoreEntry
+from utils.text_match import contains_keyword
 
 
 class LoreBookMatcher:
@@ -20,7 +21,7 @@ class LoreBookMatcher:
 
         Algorithm:
         1. Filter to enabled entries only
-        2. Check for keyword matches (case-insensitive substring search)
+        2. Check for keyword matches (case-insensitive whole-word search)
         3. Sort matched entries by priority (high to low)
         4. Apply token budget and max entries limit
         5. Return matched entries in priority order
@@ -53,8 +54,8 @@ class LoreBookMatcher:
         matched_entries = []
         for entry in enabled_entries:
             for keyword in entry.keywords:
-                # Case-insensitive substring match
-                if keyword.lower() in search_context:
+                # Case-insensitive whole-word match (tolerates plural/feminine endings)
+                if contains_keyword(keyword, search_context):
                     matched_entries.append(entry)
                     break  # Entry matched, no need to check other keywords
 
@@ -72,13 +73,13 @@ class LoreBookMatcher:
             # Estimate tokens (4 chars ≈ 1 token)
             entry_tokens = len(entry.content) // 4
 
-            # Check if adding this entry would exceed budget
-            if total_tokens + entry_tokens > max_tokens:
-                break  # Budget exhausted
-
             # Check if we've hit max entries limit
             if len(selected_entries) >= max_entries:
                 break
+
+            # Skip an entry that does not fit, but keep trying smaller ones
+            if total_tokens + entry_tokens > max_tokens:
+                continue
 
             # Add entry to selection
             selected_entries.append(entry)

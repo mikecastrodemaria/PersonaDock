@@ -7,6 +7,38 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ---
 
+## [1.5.0] - 2026-12-09
+
+### 📊 Tests marketing : Débrief, Export, Panel & fiabilité du contexte
+
+#### Added
+- **Débrief hors personnage** (`src/conversation/debrief.py`) — Appel d'analyse séparé (sortie JSON structurée) : scores intérêt / confiance / intention sur 10, compréhension du message, objections, déclencheurs, recommandations et verbatims. Les citations introuvables mot pour mot dans l'échange sont écartées. Stocké dans `conversations.options_json["_debrief"]`, avec alerte si la conversation a continué depuis
+- **Export de conversation** (`src/conversation/exporter.py`) — Rapport Markdown (débrief, parcours d'humeur, transcription complète) et CSV (une ligne par message avec humeur et paramètres de génération), depuis le panneau **📊 Débrief & Export** du chat
+- **Onglet 👥 Panel** (`src/conversation/panel.py`, `src/ui/panel.py`) — Le même message (ou une séquence séparée par `---`) envoyé à plusieurs personas, chacun dans une conversation neuve, puis débrief automatique ; tableau comparatif, moyennes, rapport Markdown / CSV ; modèle du débrief au choix ; l'échec d'un persona n'interrompt pas les autres
+- **Seed de génération** (⚙️ Settings → 🧠 Mémoire & Contexte) et **trace des paramètres** (modèle, température, top_p, num_predict, num_ctx, seed) enregistrée avec chaque réponse
+- **`src/conversation/context_pipeline.py`** — Assemblage du contexte d'un tour avec garantie : chaque message passé est envoyé mot pour mot ou intégré au résumé
+- **`src/conversation/generation.py`** — Options d'inférence partagées entre le chat et le panel
+- **`src/utils/text_match.py`** — Correspondance par mots entiers (féminin/pluriel tolérés, radicaux avec `*`)
+
+#### Fixed
+- **Contexte tronqué en silence** — `num_ctx` n'était jamais envoyé à Ollama ; il est maintenant calculé depuis le budget contexte + la longueur de réponse (marge 25 %, plancher 4096)
+- **Scénario oublié dès le 2ᵉ message** — Il reste dans le prompt système pendant toute la conversation, signalé comme « déjà joué » après le premier tour
+- **Messages récents perdus quand le budget déborde** — Ils sont désormais fondus dans le résumé glissant au lieu d'être ignorés
+- **Faux positifs d'humeur** — Détection par mots entiers (« regarde » ne déclenche plus *protecteur*, « classique » / « hélas » plus *fatigué*) ; mot-clé « accord » retiré (se déclenchait sur chaque « d'accord ») ; seuil de score minimal supprimé
+- **Lorebook** — Mots-clés par mots entiers ; une entrée trop longue pour le budget ne bloque plus les suivantes
+- **Panneau Débrief & Export figé** après une réponse — rempli en fin de rendu, donc toujours à jour
+- **Libellé « Défaut global (4096) »** dans l'éditeur de persona — affiche la vraie valeur de `DEFAULT_NUM_PREDICT`
+
+#### Changed
+- **Cadrage roleplay** (`src/conversation/context_builder.py`) — En anglais quand la langue effective est l'anglais ; la consigne générique « 1 à 3 phrases max » n'est ajoutée que pour les personas à réponses courtes (`num_predict` ≤ 600 ou défaut)
+- **`OllamaClient.chat()`** — Nouveaux paramètres `response_format` (JSON / schéma) et `timeout`
+- **Compression mémoire** — Délai porté à 90 s pour l'appel de résumé (30 s faisait retomber les gros modèles sur le résumé extractif)
+
+#### Tests
+- 32 nouveaux tests (`test_reliability_fixes.py`, `test_debrief_export.py`, `test_panel.py`, `test_context_pipeline.py`) — **106/112 passing** (6 échecs antérieurs non liés)
+
+---
+
 ## [1.4.0] - 2026-12-08
 
 ### 👁️🎙️ Vision Native, Synthèse Vocale Ollama Omni, Mode Dialogue Fluide & Démo Streamlit Cloud

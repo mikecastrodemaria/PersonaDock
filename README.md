@@ -5,12 +5,12 @@
 [![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.43+-red.svg)](https://streamlit.io)
 [![Ollama](https://img.shields.io/badge/Ollama-Local-green.svg)](https://ollama.ai)
-[![Version](https://img.shields.io/badge/Version-1.4.0-success.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.5.0-success.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey.svg)](LICENSE)
 
 ## 🎯 What is PersonaDock?
 
-PersonaDock is a Streamlit-based chat application that connects to a local Ollama instance to chat with LLM models through structured personas. Inspired by Backyard AI, it offers a simple but powerful experience for roleplay and AI companionship:
+PersonaDock is a Streamlit-based chat application that connects to a local Ollama instance to chat with LLM models through structured personas. Inspired by Backyard AI, it offers a simple but powerful experience for roleplay, AI companionship and **testing marketing messages against target personas**:
 
 - 🎭 **Persona management** — Structured Markdown with YAML frontmatter
 - 📚 **Smart Lorebook** — Keyword matching with priorities
@@ -23,6 +23,10 @@ PersonaDock is a Streamlit-based chat application that connects to a local Ollam
 - 🖼️ **Living emotional avatars** — 24 moods auto-detected, live swap + contextual breathing/aura animations in both Normal & Conversation modes, animated GIF ready
 - 🧠 **Evolutionary memory compression** — Configurable token budget + sliding recent window + automatic rolling summary of older turns
 - 🎭 **Streamlit Cloud Demo Mode** — Works out-of-the-box online with default example personas (Camille Moreau & NEXUS-7) + configurable Ollama URL
+- 📊 **Out-of-character debrief** — Interest / trust / intent scores, objections, triggers and verified verbatims after any conversation
+- 👥 **Persona panel** — One message, several personas, side-by-side comparison
+- 📥 **Conversation & panel export** — Markdown reports and CSV
+- 🎲 **Reproducible runs** — Fixed seed + inference settings stored with every reply
 - 💬 **Conversation Mode** — Face-to-face view with exchange-by-exchange navigation
 - 🌊 **Progressive streaming** — Token-by-token responses, stoppable
 - 🐛 **Logging** — Daily rotation, debug panel in the UI
@@ -149,6 +153,15 @@ PersonaDock runs out-of-the-box on [Streamlit Community Cloud](https://share.str
 - **🔄 Context reset** — start fresh without losing DB history
 - **Anti-loop protection** — `repeat_penalty`, `repeat_last_n`, repetition detection
 
+### 📊 Marketing Testing — Debrief, Export & Panel
+- **Out-of-character debrief** — a separate analysis call scores interest / trust / purchase intent (0–10) and lists objections, triggers, recommendations and verbatims; quotes not found word for word in the transcript are discarded
+- **Conversation export** — Markdown report (debrief, mood path, full transcript) or CSV (one row per message with mood and generation settings)
+- **Panel tab** — send the same message (or a sequence separated by `---`) to several personas, each in a fresh conversation, then compare scores side by side; Markdown / CSV panel report
+- **Reproducibility** — optional fixed generation seed; model and inference settings stored with every reply
+- **Lossless context** — `num_ctx` sent to Ollama, scenario kept for the whole conversation, recent messages that exceed the token budget are folded into the rolling summary instead of being dropped
+
+> Personas are simulated by a language model: results guide a message, they do not replace real customer feedback.
+
 ### ⚙️ Configuration & Logging
 - **`.env` file** — override `OLLAMA_ENDPOINT`, `OLLAMA_TIMEOUT`, `DATABASE_PATH`, `LOG_LEVEL`
 - **Rotating logs** — daily file in `logs/`, 7-day retention
@@ -168,7 +181,7 @@ pytest tests/ --cov=src --cov-report=html
 
 ## 🏗️ Project Status
 
-**Version**: v1.3.1 — 2026-03-31
+**Version**: v1.5.0 — 2026-12-09
 
 **Implemented**:
 - [x] Foundation — Ollama + basic chat
@@ -194,11 +207,18 @@ pytest tests/ --cov=src --cov-report=html
 - [x] Avatar position — left / right / alternating
 - [x] Rotating logs — daily file + debug panel in UI
 - [x] `.env` config — override Ollama endpoint, log level without code changes
+- [x] Vision, voice (TTS/STT) & fluid dialogue mode via Ollama Omni models
+- [x] Evolutionary memory — rolling summary + verbatim recent window, budget-aware
+- [x] Out-of-character debrief — scores, objections, triggers, verified verbatims
+- [x] Conversation export — Markdown / CSV
+- [x] Panel mode — one message, several personas, comparative report
+- [x] Reproducible runs — generation seed + per-reply settings trace
 
 **Upcoming**:
 - [ ] SQL indexes (performance on large DB)
 - [ ] History pagination
-- [ ] Automatic context summarization
+- [ ] A/B testing of message variants (repeated runs)
+- [ ] Structured marketing persona sheet (frictions, decision criteria, budget)
 - [ ] Usage statistics
 - [ ] Backyard / CharacterHub import
 - [ ] Keyboard shortcuts
@@ -228,12 +248,22 @@ PersonaDock/
 │   │   ├── logger.py           # Centralized logging (daily rotation)
 │   │   └── exceptions.py       # Custom exceptions
 │   ├── persona/                # Parsing, validation, management, import/export
-│   ├── conversation/           # Context building, persistence, search
+│   ├── conversation/
+│   │   ├── manager.py          # Persistence, search
+│   │   ├── context_builder.py  # Prompt building (persona, lorebook, language)
+│   │   ├── context_pipeline.py # Turn context: memory compression + budget overflow
+│   │   ├── memory_manager.py   # Rolling summary + verbatim recent window
+│   │   ├── generation.py       # Shared inference options (num_ctx, seed, trace)
+│   │   ├── debrief.py          # Out-of-character marketing debrief
+│   │   ├── panel.py            # Panel runner (same message, several personas)
+│   │   └── exporter.py         # Markdown / CSV exports
 │   ├── lorebook/               # Keyword matching
 │   ├── ui/
 │   │   ├── persona_editor.py   # Editor UI + import/export + markdown preview
 │   │   ├── emotion_manager.py  # Emotion image management (auto-resize 512×512)
-│   │   └── lorebook_editor.py  # Lorebook CRUD
+│   │   ├── lorebook_editor.py  # Lorebook CRUD
+│   │   └── panel.py            # Panel tab
+│   ├── utils/text_match.py     # Whole-word keyword matching
 │   ├── mood_detector.py        # Automatic mood detection (24 moods, FR+EN)
 │   ├── config.py               # Centralized config + .env reader
 │   └── main.py                 # Streamlit entry point

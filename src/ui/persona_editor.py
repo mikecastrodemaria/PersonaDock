@@ -12,7 +12,7 @@ import yaml
 import streamlit as st
 from datetime import datetime
 
-from config import PERSONAS_DIR
+from config import PERSONAS_DIR, DEFAULT_NUM_PREDICT
 from persona.models import Persona
 from persona.manager import PersonaManager
 from core.exceptions import PersonaValidationError, PersonaNotFoundError
@@ -327,8 +327,9 @@ def _render_general_tab(persona: Persona):
 
     col_num_predict, _ = st.columns(2)
     with col_num_predict:
+        _default_label = f"Défaut global ({DEFAULT_NUM_PREDICT})"
         num_predict_options = {
-            "Défaut global (4096)": None,
+            _default_label: None,
             "Très court (128)": 128,
             "Court (256)": 256,
             "Moyen (512)": 512,
@@ -339,7 +340,7 @@ def _render_general_tab(persona: Persona):
         current_val = persona.num_predict
         current_label = next(
             (label for label, val in num_predict_options.items() if val == current_val),
-            "Défaut global (4096)"
+            _default_label
         )
         selected_label = st.selectbox(
             "Longueur max des réponses",

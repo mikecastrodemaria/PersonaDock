@@ -14,6 +14,7 @@ _log = get_logger(__name__)
 
 MEMORY_KEY = "_memory"
 DEFAULT_SUMMARY_MAX_CHARS = 1200
+COMPRESSION_TIMEOUT = 90  # seconds — the default 30s made big models fall back to extractive
 
 
 def get_memory_state(conv_options: Optional[Dict]) -> Dict:
@@ -178,6 +179,7 @@ def compress_history(
                     ],
                     options={"temperature": 0.2, "num_predict": 260},
                     stream=False,
+                    timeout=COMPRESSION_TIMEOUT,
                 )
                 if isinstance(llm_summary, str) and llm_summary.strip():
                     new_summary = llm_summary.strip()[:DEFAULT_SUMMARY_MAX_CHARS]

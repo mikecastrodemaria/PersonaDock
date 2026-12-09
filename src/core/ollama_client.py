@@ -265,10 +265,16 @@ class OllamaClient:
         messages: List[Dict],
         options: Optional[Dict] = None,
         stream: bool = False,
-        images: Optional[List[str]] = None
+        images: Optional[List[str]] = None,
+        response_format: Optional[Dict | str] = None,
+        timeout: Optional[float] = None,
     ) -> Generator[str, None, None] | str:
         """
         Send a chat request to Ollama (with optional vision support)
+
+        ``response_format`` is passed as Ollama's ``format`` ("json" or a JSON
+        schema) to force structured output. ``timeout`` overrides the default
+        timeout for non-streaming calls (long analyses).
 
         Args:
             model: Model name (e.g., "llama2:7b", "llava:latest")
@@ -305,6 +311,9 @@ class OllamaClient:
         if options:
             payload["options"] = options
 
+        if response_format:
+            payload["format"] = response_format
+
         # Add images for vision models
         if images:
             # Attach images to the last user message
@@ -322,7 +331,7 @@ class OllamaClient:
             response = requests.post(
                 f"{self.base_url}/api/chat",
                 json=payload,
-                timeout=None if stream else self.timeout,  # No timeout for streaming
+                timeout=None if stream else (timeout or self.timeout),  # No timeout for streaming
                 stream=stream
             )
             response.raise_for_status()

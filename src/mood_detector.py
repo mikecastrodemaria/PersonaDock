@@ -7,6 +7,8 @@ the emotional state of a persona, mapped to the 24 available moods.
 import re
 from typing import Optional, List
 
+from utils.text_match import count_keyword
+
 
 # Keyword mapping per mood (French + English for bilingual personas)
 _MOOD_KEYWORDS: dict[str, list[str]] = {
@@ -54,7 +56,7 @@ _MOOD_KEYWORDS: dict[str, list[str]] = {
     "analytique": [
         "analyse", "analyser", "calculer", "calcul", "processus", "traitement",
         "données", "logique", "rationnel", "rationnelle", "évalue", "évaluation",
-        "recalibr", "traite l'information", "traitement en cours",
+        "recalibr*", "traite l'information", "traitement en cours",
         "analyze", "processing", "calculating", "logical",
     ],
     "concentre": [
@@ -113,13 +115,13 @@ _MOOD_KEYWORDS: dict[str, list[str]] = {
         "assertive", "confident", "self-assured",
     ],
     "conciliant": [
-        "conciliant", "conciliante", "compromis", "accord", "entente",
+        "conciliant", "conciliante", "compromis", "entente",  # not "accord": fires on every "d'accord"
         "diplomate", "diplomatique", "apaise", "réconcilie", "pacificateur",
         "conciliatory", "diplomatic", "compromise",
     ],
     "creatif": [
         "créatif", "créative", "créativité", "imagination", "idée", "invente",
-        "innov", "crée", "inspiration", "inspiré", "inspirée",
+        "innov*", "crée", "inspiration", "inspiré", "inspirée",
         "creative", "imaginative", "inspired",
     ],
     "formel": [
@@ -167,11 +169,11 @@ def detect_mood(response_text: str, available_moods: Optional[List[str]] = None)
 
         score = 0
         for kw in keywords:
-            kw_lower = kw.lower()
+            # Whole-word match ("garde" must not fire on "regarde").
             # Action text counts double — it's the most reliable indicator
             if action_text:
-                score += action_text.count(kw_lower) * 2
-            score += full_text.count(kw_lower)
+                score += count_keyword(kw, action_text) * 2
+            score += count_keyword(kw, full_text)
 
         if score > 0:
             scores[mood] = score
@@ -179,9 +181,5 @@ def detect_mood(response_text: str, available_moods: Optional[List[str]] = None)
     if not scores:
         return None
 
-    # Return highest scoring mood; require at least score 2 to avoid noise
     best_mood = max(scores, key=lambda m: scores[m])
-    if scores[best_mood] < 2:
-        return None
-
     return best_mood

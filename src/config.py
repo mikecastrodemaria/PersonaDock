@@ -103,7 +103,7 @@ MOOD_DISPLAY_NAMES = {
 
 # App
 APP_TITLE = "PersonaDock"
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 PAGE_ICON = "🎭"
 DEFAULT_PERSONA_ID = "camille_moreau_001"
 

@@ -55,7 +55,7 @@ from core.exceptions import (
 from persona.manager import PersonaManager
 from persona.models import Persona
 from conversation.manager import ConversationManager
-from conversation.context_builder import ContextBuilder
+from conversation.context_builder import ContextBuilder, compute_num_ctx
 from conversation.memory_manager import (
     get_memory_state,
     set_memory_state,
@@ -63,7 +63,12 @@ from conversation.memory_manager import (
     compress_history,
     select_recent_window,
 )
+from conversation.generation import build_chat_options
+from conversation.context_pipeline import prepare_turn_context
+from conversation.debrief import get_debrief, set_debrief, run_debrief
+from conversation.exporter import export_markdown, export_csv, safe_filename
 from ui.persona_editor import render_persona_editor
+from ui.panel import render_panel
 from ui.emotion_manager import get_avatar_path
 
 # Page config
@@ -1351,6 +1356,20 @@ def render_sidebar():
                 st.session_state.settings_manager.set('recent_exchanges_keep', new_keep)
                 st.session_state.settings_manager.save()
 
+            curr_seed = int(st.session_state.settings_manager.get('generation_seed') or 0)
+            new_seed = st.number_input(
+                "🎲 Seed de génération (0 = aléatoire)",
+                min_value=0,
+                max_value=2_147_483_647,
+                value=curr_seed,
+                step=1,
+                key="settings_generation_seed",
+                help="Fixe le tirage aléatoire du modèle : même seed + même contexte + mêmes paramètres = même réponse. Utile pour comparer deux variantes d'un message sur un persona.",
+            )
+            if new_seed != curr_seed:
+                st.session_state.settings_manager.set('generation_seed', int(new_seed) or None)
+                st.session_state.settings_manager.save()
+
         # === LOREBOOK DEBUG ===
         if st.session_state.get('injected_lore_debug'):
             with st.expander("📚 Injected Lorebook", expanded=False):
@@ -1678,6 +1697,133 @@ def render_chat():
         with col3:
             if st.button("🗑️ Delete"):
                 st.session_state.show_delete_dialog = True
+
+    # Out-of-character debrief + conversation export.
+    # The slot sits here in the layout but is filled at the END of render_chat,
+    # once this run's reply is saved, so the debrief and exports are never stale.
+    dbf_slot = st.container()
+
+    def _render_debrief_export():
+        with st.expander("📊 Débrief & Export", expanded=False):
+            conv = st.session_state.current_conversation
+            dbf_persona = st.session_state.selected_persona
+            dbf_user_label = st.session_state.settings_manager.get("user_name") or "Interlocuteur"
+            # Full history from DB (includes turns hidden by "Reset contexte")
+            try:
+                db_messages = st.session_state.conversation_manager.get_messages(conv.id)
+            except Exception as e:
+                db_messages = []
+                st.error(f"Lecture de l'historique impossible : {e}")
+            dbf_exchanged = [m for m in db_messages if m.role in ("user", "assistant")]
+            debrief = get_debrief(conv.options)
+
+            st.caption(
+                "Analyse hors personnage de l'échange : compréhension du message, objections, "
+                "déclencheurs, scores d'intérêt / confiance / intention et verbatims."
+            )
+            dbf_col1, dbf_col2 = st.columns(2)
+            with dbf_col1:
+                dbf_label = "🔁 Régénérer le débrief" if debrief else "🧭 Générer le débrief"
+                dbf_disabled = is_demo_mode or len(dbf_exchanged) < 2
+                if st.button(dbf_label, key="dbf_generate", disabled=dbf_disabled, use_container_width=True):
+                    dbf_model = st.session_state.selected_model or conv.model_name
+                    sheet_parts = [dbf_persona.identity or ""]
+                    sheet_parts += [
+                        f"{e.title} : {e.content}" for e in dbf_persona.get_enabled_lore_entries()
+                    ]
+                    with st.spinner(f"Analyse de l'échange par `{dbf_model}`…"):
+                        try:
+                            new_debrief = run_debrief(
+                                st.session_state.ollama_client,
+                                dbf_model,
+                                dbf_persona.name,
+                                "\n\n".join(p for p in sheet_parts if p.strip()),
+                                [{"role": m.role, "content": m.content} for m in dbf_exchanged],
+                                user_label=dbf_user_label,
+                            )
+                            conv.options = set_debrief(conv.options, new_debrief)
+                            st.session_state.conversation_manager.update_conversation(
+                                conv.id, options=conv.options
+                            )
+                            st.rerun()
+                        except (ValueError, OllamaConnectionError, OllamaAPIError) as e:
+                            st.error(f"Débrief impossible : {e}")
+                if is_demo_mode:
+                    st.caption("Le débrief nécessite un modèle Ollama connecté.")
+                elif len(dbf_exchanged) < 2:
+                    st.caption("Il faut au moins un échange complet.")
+            with dbf_col2:
+                if debrief and st.button("🧹 Effacer le débrief", key="dbf_clear", use_container_width=True):
+                    conv.options = set_debrief(conv.options, None)
+                    st.session_state.conversation_manager.update_conversation(
+                        conv.id, options=conv.options
+                    )
+                    st.rerun()
+
+            if debrief:
+                if debrief.get("message_count") and debrief["message_count"] != len(dbf_exchanged):
+                    st.warning(
+                        f"Débrief calculé sur {debrief['message_count']} messages ; "
+                        f"la conversation en compte {len(dbf_exchanged)}. Régénère-le pour l'actualiser."
+                    )
+                m1, m2, m3 = st.columns(3)
+                for col, key, label in (
+                    (m1, "interet", "Intérêt"), (m2, "confiance", "Confiance"), (m3, "intention", "Intention"),
+                ):
+                    val = debrief.get(key)
+                    col.metric(label, f"{val}/10" if val is not None else "n/d")
+                if debrief.get("resume"):
+                    st.write(debrief["resume"])
+                if debrief.get("comprehension"):
+                    st.markdown(f"**Compréhension du message :** {debrief['comprehension']}")
+                for key, label in (
+                    ("objections", "🚧 Objections et freins"),
+                    ("declencheurs", "✨ Déclencheurs"),
+                    ("recommandations", "🛠️ Recommandations"),
+                ):
+                    if debrief.get(key):
+                        st.markdown(f"**{label}**")
+                        st.markdown("\n".join(f"- {x}" for x in debrief[key]))
+                if debrief.get("verbatims"):
+                    st.markdown("**💬 Verbatims**")
+                    for quote in debrief["verbatims"]:
+                        st.markdown(f"> {quote}")
+                if debrief.get("verbatims_non_verifies"):
+                    st.caption(
+                        "Citations écartées car introuvables mot pour mot dans l'échange : "
+                        + " · ".join(debrief["verbatims_non_verifies"])
+                    )
+                st.caption(
+                    f"Analyse par `{debrief.get('model', '?')}` — persona simulé, "
+                    "à recouper avec de vrais retours clients."
+                )
+
+            st.divider()
+            if dbf_exchanged:
+                exp_col1, exp_col2 = st.columns(2)
+                with exp_col1:
+                    st.download_button(
+                        "📥 Exporter en Markdown",
+                        data=export_markdown(
+                            conv.title, dbf_persona.name, conv.model_name, db_messages,
+                            debrief=debrief, user_label=dbf_user_label, created_at=conv.created_at,
+                        ),
+                        file_name=safe_filename(conv.title, "md"),
+                        mime="text/markdown",
+                        key="dbf_export_md",
+                        use_container_width=True,
+                    )
+                with exp_col2:
+                    st.download_button(
+                        "📥 Exporter en CSV",
+                        data=export_csv(db_messages, dbf_persona.name, dbf_user_label),
+                        file_name=safe_filename(conv.title, "csv"),
+                        mime="text/csv",
+                        key="dbf_export_csv",
+                        use_container_width=True,
+                    )
+            else:
+                st.caption("Rien à exporter pour l'instant.")
 
     # Rename dialog
     if st.session_state.get("show_rename_dialog"):
@@ -2155,43 +2301,30 @@ def render_chat():
                 st.session_state.settings_manager.get('memory_compression_enabled', True)
             )
 
-            # Evolutionary memory compression (runs only when >= 4 msgs age past recent_keep)
+            # Memory compression + prompt assembly. Recent messages that do not fit
+            # the token budget are folded into the rolling summary, never dropped.
             memory_state = get_memory_state(conv.options)
-            if mem_comp_enabled and len(history_before_turn) > recent_keep:
-                updated_mem, did_compress = compress_history(
-                    history_before_turn,
-                    memory_state,
-                    recent_keep=recent_keep,
-                    ollama_client=None if is_demo_mode else st.session_state.ollama_client,
-                    model_name=None if is_demo_mode else active_model,
-                    user_label=user_name or "Utilisateur",
-                    persona_label=persona.name,
-                )
-                if did_compress:
-                    memory_state = updated_mem
-                    conv.options = set_memory_state(conv.options, memory_state)
-                    try:
-                        st.session_state.conversation_manager.update_conversation(
-                            conv.id, options=conv.options
-                        )
-                    except Exception as e:
-                        _log.warning(f"Failed to persist compressed memory: {e}")
-
-            recent_history = (
-                select_recent_window(history_before_turn, memory_state["summarized_count"], recent_keep)
-                if mem_comp_enabled
-                else history_before_turn
+            messages_for_ollama, injected_lore, memory_state, memory_changed = prepare_turn_context(
+                persona,
+                history_before_turn,
+                pending_prompt,
+                memory_state,
+                max_context_tokens=max_context_tokens,
+                recent_keep=recent_keep,
+                compression_enabled=mem_comp_enabled,
+                user_language=user_lang,
+                ollama_client=None if is_demo_mode else st.session_state.ollama_client,
+                model_name=None if is_demo_mode else active_model,
+                user_label=user_name or "Utilisateur",
             )
-
-            messages_for_ollama, injected_lore = ContextBuilder.build_messages_with_lore(
-                persona=persona,
-                conversation_history=recent_history,
-                user_message=pending_prompt,
-                is_first_message=is_first,
-                max_history_tokens=max_context_tokens,
-                user_language_preference=user_lang,
-                conversation_summary=memory_state["summary"] if mem_comp_enabled else None,
-            )
+            if memory_changed:
+                conv.options = set_memory_state(conv.options, memory_state)
+                try:
+                    st.session_state.conversation_manager.update_conversation(
+                        conv.id, options=conv.options
+                    )
+                except Exception as e:
+                    _log.warning(f"Failed to persist compressed memory: {e}")
 
             st.session_state.injected_lore_debug = injected_lore
             st.session_state.last_context_tokens = ContextBuilder.estimate_token_count(messages_for_ollama)
@@ -2208,23 +2341,20 @@ def render_chat():
                 search_zone = text[-(REPETITION_WINDOW * (REPETITION_THRESHOLD + 1)):]
                 return search_zone.count(window) >= REPETITION_THRESHOLD
 
+            generation_trace: dict = {}
+
             def _run_streaming(container):
                 """Run the streaming generation inside the given container."""
                 images_for_api = image_data_list if image_data_list else None
-                chat_options = get_inference_only_options(conv.options)
-                if "num_predict" not in chat_options:
-                    chat_options["num_predict"] = DEFAULT_NUM_PREDICT
-                if "repeat_penalty" not in chat_options:
-                    chat_options["repeat_penalty"] = DEFAULT_REPEAT_PENALTY
-                if "repeat_last_n" not in chat_options:
-                    chat_options["repeat_last_n"] = DEFAULT_REPEAT_LAST_N
-                if "stop" not in chat_options:
-                    stop_tokens = list(DEFAULT_STOP_TOKENS)
-                    if user_name:
-                        user_stop = f"\n{user_name}:"
-                        if user_stop not in stop_tokens:
-                            stop_tokens.append(user_stop)
-                    chat_options["stop"] = stop_tokens
+                chat_options, _trace = build_chat_options(
+                    conv.options,
+                    active_model,
+                    max_context_tokens,
+                    user_name=user_name,
+                    seed=st.session_state.settings_manager.get("generation_seed"),
+                )
+                # Trace of what produced this reply (stored with the message)
+                generation_trace.update(_trace)
 
                 if is_demo_mode:
                     response_generator = DemoResponder.stream_response(
@@ -2389,6 +2519,8 @@ def render_chat():
                 asst_metadata["mood"] = detected_mood
             if audio_rel_path:
                 asst_metadata["audio"] = audio_rel_path
+            if generation_trace:
+                asst_metadata["gen"] = generation_trace
 
             saved_asst_msg = st.session_state.conversation_manager.add_message(
                 conversation_id=conv.id,
@@ -2437,6 +2569,9 @@ def render_chat():
     elif fluid_voice_mode and is_demo_mode:
         st.caption("🗣️ Mode Dialogue Fluide disponible dès que ton Ollama local (`lfm3-omni`) est connecté.")
 
+    with dbf_slot:
+        _render_debrief_export()
+
 
 def main():
     """Main application entry point"""
@@ -2445,10 +2580,13 @@ def main():
     # Layout: sidebar + main content with tabs
     render_sidebar()
 
-    tab_chat, tab_editor = st.tabs(["💬 Chat", "🎨 Persona Editor"])
+    tab_chat, tab_panel, tab_editor = st.tabs(["💬 Chat", "👥 Panel", "🎨 Persona Editor"])
 
     with tab_chat:
         render_chat()
+
+    with tab_panel:
+        render_panel()
 
     with tab_editor:
         render_persona_editor()

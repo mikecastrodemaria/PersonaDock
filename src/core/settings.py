@@ -119,5 +119,6 @@ DEFAULT_SETTINGS = {
     'memory_compression_enabled': True,  # Compress older exchanges into rolling memory
     'max_context_tokens': 3000,  # Token budget for prompt + summary + recent history
     'recent_exchanges_keep': 6,  # Number of recent exchanges kept verbatim (x2 messages)
+    'generation_seed': None,  # Fixed Ollama seed for reproducible tests (None = random)
     'last_updated': None
 }
